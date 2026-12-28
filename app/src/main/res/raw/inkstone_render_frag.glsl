@@ -6,6 +6,7 @@ out vec4 fragColor;
 
 uniform sampler2D uStateTex;
 uniform vec2 uTexelSize;
+uniform float uViewAspect;        // viewWidth / viewHeight for exact non-distorted Duan rectangle
 uniform float uPoolConcentration;
 uniform float uPoolVolume;
 uniform vec3 uInkTintRgb;
@@ -29,80 +30,129 @@ float noise(vec2 p) {
     );
 }
 
-float poolSdf(vec2 uv) {
-    vec2 p = (uv - vec2(0.50, 0.44)) / vec2(0.32, 0.28);
-    return length(p) - 1.0;
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + vec2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
-float bowlSdf(vec2 uv) {
-    vec2 p = (uv - vec2(0.50, 0.50)) / vec2(0.45, 0.43);
-    return length(p) - 1.0;
-}
-
+// Classic Rectangular Rounded-Corner Duan Inkstone (传统长方圆角抄手端砚 — 4:5 黄金规整比例)
 float outerSdf(vec2 uv) {
-    vec2 p = (uv - vec2(0.50, 0.50)) / vec2(0.485, 0.470);
-    return length(p) - 1.0;
+    return sdRoundedBox(uv - vec2(0.50, 0.50), vec2(0.395, 0.465), 0.056);
+}
+
+float chamberSdf(vec2 uv) {
+    return sdRoundedBox(uv - vec2(0.50, 0.50), vec2(0.335, 0.405), 0.036);
+}
+
+float poolSdf(vec2 uv) {
+    return sdRoundedBox(uv - vec2(0.50, 0.725), vec2(0.295, 0.135), 0.030);
+}
+
+// Map viewport UV into isotropic square UV preserving exact 1:1 geometric symmetry
+vec2 toIsoUv(vec2 uv, float aspect) {
+    vec2 c = uv - 0.5;
+    if (aspect > 1.0) {
+        c.x *= aspect;
+    } else {
+        c.y /= max(aspect, 0.01);
+    }
+    return c + 0.5;
 }
 
 void main() {
-    float oSdf = outerSdf(vUv);
-    if (oSdf > 0.025) {
+    vec2 isoUv = toIsoUv(vUv, uViewAspect);
+    float oSdf = outerSdf(isoUv);
+    if (oSdf > 0.035) {
         fragColor = vec4(0.0);
         return;
     }
 
-    float bSdf = bowlSdf(vUv);
-    float pSdf = poolSdf(vUv);
+    // Soft ambient desk drop-shadow right outside carved stone perimeter
+    if (oSdf > 0.0) {
+        float shadowAlpha = exp(-oSdf * 85.0) * 0.48;
+        fragColor = vec4(0.03, 0.025, 0.02, shadowAlpha);
+        return;
+    }
 
-    // Carved Duan stone texture (端砚紫青细石纹)
-    float grain = noise(vUv * 42.0) * 0.6 + noise(vUv * 120.0) * 0.4;
-    vec3 stoneOuter = vec3(0.165, 0.160, 0.168) + (grain - 0.5) * 0.04;
-    vec3 stoneBevel = vec3(0.125, 0.122, 0.130) + (grain - 0.5) * 0.03;
+    float cSdf = chamberSdf(isoUv);
+    float pSdf = poolSdf(isoUv);
 
-    // Sculpted rim lighting from upper-left studio lamp (GL bottom-up UV: +Y is up)
-    vec2 radial = normalize(vUv - vec2(0.50, 0.50) + vec2(1e-4));
-    vec2 lightDir = normalize(vec2(-0.65, 0.75));
-    float rimHighlight = max(0.0, dot(radial, lightDir));
+    // Authentic Laokeng Duan Stone (老坑端砚紫青细润石纹 + 微弱金线青花)
+    float fineGrain = noise(isoUv * 48.0) * 0.55 + noise(isoUv * 135.0) * 0.45;
+    float mineralVein = smoothstep(0.62, 0.88, noise(vec2(isoUv.x * 14.0 + isoUv.y * 5.0, isoUv.y * 22.0)));
+    vec3 duanBorder = vec3(0.195, 0.172, 0.188) + (fineGrain - 0.5) * 0.035 + vec3(0.032, 0.026, 0.038) * mineralVein;
+    vec3 duanTang = vec3(0.145, 0.132, 0.144) + (fineGrain - 0.5) * 0.024 + vec3(0.020, 0.018, 0.026) * mineralVein;
 
-    vec3 color = stoneOuter;
-    if (bSdf < 0.0) {
-        // Inside carved bowl: recessed shadow + inner bevel slope
-        float slopeShade = 0.78 + 0.30 * max(0.0, dot(-radial, lightDir));
-        color = stoneBevel * slopeShade;
-        // Subtle grinding area polish on upper 砚堂 (vUv.y ~ 0.76)
-        float grindPad = exp(-length((vUv - vec2(0.50, 0.76)) / vec2(0.24, 0.14)) * 1.4);
-        color += vec3(0.03, 0.03, 0.035) * grindPad;
+    vec2 lightDir = normalize(vec2(-0.60, 0.80));
+    // Compute outer bevel normal analytically via SDF finite difference
+    float eps = 0.004;
+    vec2 oGrad = normalize(vec2(
+        outerSdf(isoUv + vec2(eps, 0.0)) - outerSdf(isoUv - vec2(eps, 0.0)),
+        outerSdf(isoUv + vec2(0.0, eps)) - outerSdf(isoUv - vec2(0.0, eps))
+    ) + vec2(1e-5));
+
+    vec3 color = duanBorder;
+
+    if (cSdf >= 0.0) {
+        // Raised carved outer Duan stone wall (规整砚边 + 倒角高光)
+        float bevelBand = smoothstep(0.060, 0.0, -oSdf);
+        float innerEdge = smoothstep(0.024, 0.0, cSdf);
+        float topLeftLit = max(0.0, dot(-oGrad, lightDir));
+        color += vec3(0.10, 0.092, 0.098) * bevelBand * (0.28 + 0.72 * topLeftLit);
+        color -= vec3(0.045) * innerEdge * (0.4 + 0.6 * max(0.0, dot(oGrad, lightDir)));
+
+        // Subtle traditional carved double-fillet line (线刻装饰边, Mali-safe square)
+        float gd = abs(cSdf - 0.028) / 0.0045;
+        float groove = exp(-(gd * gd));
+        color *= (1.0 - groove * 0.22);
+
+        // Authentic Duan Stone "Eye" (鸲鹆石眼 — classic olive-jade mineral accent on upper-right frame)
+        float eyeDist = length((isoUv - vec2(0.77, 0.915)) * vec2(1.0, 1.15));
+        if (eyeDist < 0.026) {
+            float ring = smoothstep(0.026, 0.014, eyeDist);
+            float pupil = smoothstep(0.010, 0.003, eyeDist);
+            vec3 jadeEye = mix(vec3(0.32, 0.37, 0.28), vec3(0.11, 0.13, 0.10), pupil);
+            color = mix(color, jadeEye, ring * 0.65);
+        }
     } else {
-        // Raised outer stone lip highlight
-        float lipCurve = sin(clamp(-oSdf / 0.055, 0.0, 1.0) * 3.14159);
-        color += vec3(0.09, 0.085, 0.082) * lipCurve * (0.4 + 0.6 * rimHighlight);
+        // Inside carved inner chamber: smooth sloped 砚堂 + recessed inner wall shadow
+        float wallShadow = smoothstep(-0.048, 0.0, cSdf);
+        // Gentle downward slope illumination from bottom 砚堂 up toward sunken upper 墨池
+        float tangSlope = 0.88 + 0.18 * smoothstep(0.12, 0.58, isoUv.y);
+        color = duanTang * tangSlope * (1.0 - wallShadow * 0.28);
+
+        // Subtle carved stepped bevel divider between 砚堂 and upper sunken 墨池 (逼墨斜坡沿)
+        if (isoUv.y > 0.54 && isoUv.y < 0.60 && abs(isoUv.x - 0.50) < 0.305) {
+            float lipCurve = sin(clamp((isoUv.y - 0.54) / 0.06, 0.0, 1.0) * 3.14159);
+            color += vec3(0.055, 0.050, 0.056) * lipCurve;
+        }
     }
 
-    vec4 sim = texture(uStateTex, vUv);
+    vec4 sim = texture(uStateTex, clamp(isoUv, vec2(0.0), vec2(1.0)));
 
-    // 1. Render glistening rim ink film & trickling rivulets (逼墨动态挂壁回流)
-    float rimFilm = sim.a;
-    if (pSdf >= -0.025 && bSdf < 0.02 && rimFilm > 0.015) {
-        float aL = texture(uStateTex, vUv - vec2(uTexelSize.x, 0.0)).a;
-        float aR = texture(uStateTex, vUv + vec2(uTexelSize.x, 0.0)).a;
-        float aD = texture(uStateTex, vUv - vec2(0.0, uTexelSize.y)).a;
-        float aU = texture(uStateTex, vUv + vec2(0.0, uTexelSize.y)).a;
-        vec3 rimNormal = normalize(vec3((aL - aR) * 3.5, (aD - aU) * 3.5, 1.0));
-        vec3 halfVec = normalize(vec3(-0.45, 0.55, 1.0));
-        float wetSpec = pow(max(0.0, dot(rimNormal, halfVec)), 36.0);
+    // 1. Glossy wet ink film & trickling rivulets on 砚堂 / 池沿 (研墨润泽 + 逼墨挂壁回流)
+    float film = sim.a;
+    if (cSdf < 0.005 && pSdf >= -0.012 && film > 0.015) {
+        float aL = texture(uStateTex, isoUv - vec2(uTexelSize.x, 0.0)).a;
+        float aR = texture(uStateTex, isoUv + vec2(uTexelSize.x, 0.0)).a;
+        float aD = texture(uStateTex, isoUv - vec2(0.0, uTexelSize.y)).a;
+        float aU = texture(uStateTex, isoUv + vec2(0.0, uTexelSize.y)).a;
+        vec3 filmNormal = normalize(vec3((aL - aR) * 3.8, (aD - aU) * 3.8, 1.0));
+        vec3 halfVec = normalize(vec3(-0.42, 0.56, 1.0));
+        float wetSpec = pow(max(0.0, dot(filmNormal, halfVec)), 40.0);
 
-        float filmMask = smoothstep(0.015, 0.22, rimFilm);
-        vec3 inkFilmRgb = mix(vec3(0.05, 0.05, 0.06), uInkTintRgb * 0.12, uPoolConcentration);
-        color = mix(color, inkFilmRgb, filmMask * 0.88) + vec3(0.42, 0.44, 0.48) * wetSpec * filmMask;
+        float filmMask = smoothstep(0.015, 0.22, film);
+        vec3 wetInkRgb = mix(vec3(0.04, 0.04, 0.05), uInkTintRgb * 0.11, uPoolConcentration);
+        color = mix(color, wetInkRgb, filmMask * 0.88) + vec3(0.45, 0.47, 0.52) * wetSpec * filmMask;
     }
 
-    // 2. Render live liquid ink pool with real-time ripple normals & glossy Fresnel sheen
-    if (pSdf < 0.02) {
-        float poolMask = smoothstep(0.02, -0.04, pSdf);
-        float hL = texture(uStateTex, vUv - vec2(uTexelSize.x, 0.0)).r;
-        float hR = texture(uStateTex, vUv + vec2(uTexelSize.x, 0.0)).r;
-        float hD = texture(uStateTex, vUv - vec2(0.0, uTexelSize.y)).r;
-        float hU = texture(uStateTex, vUv + vec2(0.0, uTexelSize.y)).r;
+    // 2. Sunken Upper Rectangular Ink Pool (墨池) with Live Ripple Normals & Fresnel Sheen
+    if (pSdf < 0.015) {
+        float poolMask = smoothstep(0.015, -0.018, pSdf);
+        float hL = texture(uStateTex, isoUv - vec2(uTexelSize.x, 0.0)).r;
+        float hR = texture(uStateTex, isoUv + vec2(uTexelSize.x, 0.0)).r;
+        float hD = texture(uStateTex, isoUv - vec2(0.0, uTexelSize.y)).r;
+        float hU = texture(uStateTex, isoUv + vec2(0.0, uTexelSize.y)).r;
 
         vec3 normal = normalize(vec3((hL - hR) * 4.8, (hD - hU) * 4.8, 1.0));
         vec3 viewDir = vec3(0.0, 0.0, 1.0);
@@ -110,39 +160,34 @@ void main() {
         vec3 halfVec = normalize(light3D + viewDir);
 
         float specMain = pow(max(0.0, dot(normal, halfVec)), 64.0);
-        float specBroad = pow(max(0.0, dot(normal, normalize(vec3(0.35, -0.45, 0.9)))), 18.0);
+        float specBroad = pow(max(0.0, dot(normal, normalize(vec3(0.35, 0.45, 0.9)))), 18.0);
         float fresnel = pow(1.0 - max(0.0, dot(normal, viewDir)), 3.0);
 
-        // Ink pool gets deeper & richer black as concentration grows via grinding (研墨)
         float localConc = clamp(mix(uPoolConcentration, sim.b, 0.55), 0.08, 1.0);
-        vec3 clearWaterPool = mix(stoneBevel * 0.82, vec3(0.08, 0.10, 0.11), 0.55);
-        vec3 richInkPool = mix(vec3(0.018, 0.020, 0.024), uInkTintRgb * 0.09, 0.35);
-        vec3 poolColor = mix(clearWaterPool, richInkPool, smoothstep(0.08, 0.88, localConc));
+        vec3 clearPool = mix(duanTang * 0.78, vec3(0.08, 0.09, 0.10), 0.55);
+        vec3 deepInk = mix(vec3(0.015, 0.016, 0.020), uInkTintRgb * 0.09, 0.35);
+        vec3 poolColor = mix(clearPool, deepInk, smoothstep(0.08, 0.88, localConc));
 
-        // Subtle swirling pigment sheen streaks visible inside the ink
-        float swirlGlow = (sim.b - uPoolConcentration) * 0.14;
-        poolColor += vec3(0.05, 0.06, 0.08) * abs(swirlGlow);
-
-        // Specular lamp reflection rippling across moving ink surface!
-        poolColor += vec3(0.72, 0.74, 0.78) * specMain * (0.45 + 0.55 * uPoolVolume);
+        float swirlGlow = abs(sim.b - uPoolConcentration) * 0.14;
+        poolColor += vec3(0.05, 0.06, 0.08) * swirlGlow;
+        poolColor += vec3(0.74, 0.76, 0.80) * specMain * (0.45 + 0.55 * uPoolVolume);
         poolColor += vec3(0.24, 0.27, 0.32) * specBroad * 0.45;
-        poolColor += vec3(0.16, 0.18, 0.22) * fresnel;
+        poolColor += vec3(0.15, 0.17, 0.21) * fresnel;
 
-        // Meniscus dark shadow ring around pool wall
-        float meniscus = smoothstep(-0.12, 0.0, pSdf);
-        poolColor *= (1.0 - meniscus * 0.35);
+        // Deep carved pool wall meniscus shadow
+        float meniscus = smoothstep(-0.045, 0.0, pSdf);
+        poolColor *= (1.0 - meniscus * 0.38);
 
         color = mix(color, poolColor, poolMask);
     }
 
-    // Active stylus brush/inkstick contact halo inside inkstone
+    // Active stylus contact shadow inside inkstone
     if (uTouchActive > 0.5) {
-        float d = length(vUv - uTouchPos);
-        float shadow = exp(-d * d / (0.065 * 0.065));
-        color *= (1.0 - shadow * 0.32);
+        float d = length(isoUv - uTouchPos);
+        float contactShadow = exp(-(d * d) / (0.060 * 0.060));
+        color *= (1.0 - contactShadow * 0.30);
     }
 
-    // Smooth anti-aliased outer alpha boundary + soft drop shadow rim
-    float alpha = smoothstep(0.012, -0.018, oSdf);
+    float alpha = smoothstep(0.008, -0.008, oSdf);
     fragColor = vec4(clamp(color, 0.0, 1.0), alpha);
 }

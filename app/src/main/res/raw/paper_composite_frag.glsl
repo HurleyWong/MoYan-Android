@@ -7,10 +7,15 @@ out vec4 fragColor;
 uniform sampler2D uPaperFiberTex;
 uniform sampler2D uFixedInkTex;
 uniform sampler2D uWetInkTex;
+uniform sampler2D uCopybookTex;
 
 uniform vec3 uPaperBaseRgb;
 uniform vec3 uInkAbsorptionRgb;
 uniform float uHasGoldFlecks;
+
+uniform int uShowCopybook;
+uniform float uCopybookOpacity;
+uniform vec3 uCopybookColorRgb;
 
 uniform int uGridStyle;     // 0=NONE, 1=TIAN_ZI, 2=MI_ZI, 3=JIU_GONG, 4=SQUARE
 uniform vec2 uGridCount;    // (cols, rows)
@@ -18,9 +23,11 @@ uniform vec2 uCanvasSize;
 uniform int uShowGrid;
 uniform int uTransparentExport; // 1 = output transparent ink-only layer (去底透明墨迹)
 
-// Zoom & pan transform for display (identity during export)
+// Zoom, pan, and aspect-preserving fit scale for multi-device screens (identity during export)
 uniform vec2 uPanOffset;
 uniform float uZoom;
+uniform vec2 uAspectFitScale;
+uniform vec3 uDeskBgRgb;
 
 float computeGridLine(vec2 uv) {
     if (uShowGrid == 0 || uGridStyle == 0) return 0.0;
@@ -62,15 +69,18 @@ float computeGridLine(vec2 uv) {
 }
 
 void main() {
-    // Apply viewport zoom/pan centered around (0.5, 0.5)
-    vec2 paperUv = (vUv - 0.5) / uZoom + 0.5 - uPanOffset;
+    // Apply aspect-preserving viewport zoom/pan centered around (0.5, 0.5)
+    vec2 paperUv = (vUv - 0.5) * uAspectFitScale / uZoom + 0.5 - uPanOffset;
 
     if (paperUv.x < 0.0 || paperUv.x > 1.0 || paperUv.y < 0.0 || paperUv.y > 1.0) {
         if (uTransparentExport == 1) {
             fragColor = vec4(0.0);
         } else {
-            // Subtle dark walnut desk margin around paper when zoomed out/panned
-            fragColor = vec4(0.145, 0.112, 0.088, 1.0);
+            // Soft cast shadow around Xuan paper sheet resting on desk backdrop
+            vec2 over = max(max(-paperUv, paperUv - 1.0), vec2(0.0));
+            float shadowDist = length(over);
+            float shadow = exp(-shadowDist * 42.0) * 0.42;
+            fragColor = vec4(uDeskBgRgb * (1.0 - shadow), 1.0);
         }
         return;
     }
@@ -112,7 +122,7 @@ void main() {
         paperRgb = mix(paperRgb, goldColor, fiber.a * 0.82);
     }
 
-    // Subtle printed calligraphy guides sit under the ink so ink covers them naturally
+    // Subtle printed calligraphy guides sit under copybook & ink
     float gridMask = computeGridLine(paperUv);
     if (gridMask > 0.001) {
         vec3 gridColor = (uHasGoldFlecks > 0.5)
@@ -121,7 +131,16 @@ void main() {
         paperRgb = mix(paperRgb, gridColor, gridMask * 0.45);
     }
 
-    // Apply Beer-Lambert ink attenuation over Xuan paper
+    // Copybook tracing layer (字帖临摹) rests between Xuan paper and live wet/dried ink!
+    if (uShowCopybook == 1 && uCopybookOpacity > 0.01) {
+        // Flip V because Bitmap upload is top-down while paperUv is GL bottom-up
+        float copyAlpha = texture(uCopybookTex, vec2(paperUv.x, 1.0 - paperUv.y)).a;
+        if (copyAlpha > 0.01) {
+            paperRgb = mix(paperRgb, uCopybookColorRgb, copyAlpha * uCopybookOpacity);
+        }
+    }
+
+    // Apply Beer-Lambert ink attenuation over Xuan paper (user ink naturally covers copybook!)
     vec3 inkedRgb = paperRgb * transmittance;
 
     // Live wet ink gloss: freshly painted water glints gently until it evaporates!

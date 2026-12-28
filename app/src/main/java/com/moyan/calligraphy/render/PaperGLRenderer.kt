@@ -8,6 +8,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Choreographer
@@ -15,8 +16,12 @@ import android.view.Surface
 import com.moyan.calligraphy.R
 import com.moyan.calligraphy.engine.BrushFootprint
 import com.moyan.calligraphy.engine.BrushMeshBuilder
+import com.moyan.calligraphy.model.CopybookTemplate
+import com.moyan.calligraphy.model.CopybookTintMode
+import com.moyan.calligraphy.model.DeskMaterial
 import com.moyan.calligraphy.model.GridStyle
 import com.moyan.calligraphy.model.InkColorPreset
+import com.moyan.calligraphy.model.PaperFormat
 import com.moyan.calligraphy.model.PaperType
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -38,9 +43,14 @@ import kotlin.math.min
  */
 class PaperGLRenderer(
     private val context: Context,
-    val canvasWidth: Int = DEFAULT_CANVAS_WIDTH,
-    val canvasHeight: Int = DEFAULT_CANVAS_HEIGHT
+    initialWidth: Int = DEFAULT_CANVAS_WIDTH,
+    initialHeight: Int = DEFAULT_CANVAS_HEIGHT
 ) : Choreographer.FrameCallback {
+
+    @Volatile var canvasWidth: Int = initialWidth
+        private set
+    @Volatile var canvasHeight: Int = initialHeight
+        private set
 
     companion object {
         // Exact 7:5 aspect ratio matching OPPO Pad 2 landscape workspace
@@ -58,12 +68,20 @@ class PaperGLRenderer(
         data object CommitLiveStroke : Command()
         data object ClearPaper : Command()
         data class UpdatePaper(val paper: PaperType) : Command()
+        data class UpdatePaperFormat(val format: PaperFormat) : Command()
+        data class UpdateDeskMaterial(val material: DeskMaterial) : Command()
         data class UpdateGrid(val style: GridStyle, val cols: Int, val rows: Int, val visible: Boolean) : Command()
         data class UpdateInkColor(val color: InkColorPreset) : Command()
         data class UpdateViewport(val zoom: Float, val panX: Float, val panY: Float) : Command()
+        data class UpdateCopybook(
+            val template: CopybookTemplate?,
+            val opacity: Float,
+            val tintMode: CopybookTintMode
+        ) : Command()
         data class ExportPng(
             val transparentInkOnly: Boolean,
             val includeGrid: Boolean,
+            val includeCopybook: Boolean,
             val onComplete: (Bitmap) -> Unit
         ) : Command()
         data class FastBakeWetToFixed(val iterations: Int) : Command()
@@ -94,11 +112,15 @@ class PaperGLRenderer(
     private var progComposite = 0
     private var progLiveRibbon = 0
 
-    // GPU Framebuffers
+    // GPU Framebuffers & Copybook texture
     private var paperFiberFbo: GlUtils.FboTarget? = null
     private var fixedInkFbo: GlUtils.FboTarget? = null
     private var wetFboA: GlUtils.FboTarget? = null
     private var wetFboB: GlUtils.FboTarget? = null
+    private var copybookTexId: Int = 0
+    private var activeCopybook: CopybookTemplate? = null
+    private var copybookOpacity: Float = 0.28f
+    private var copybookTint: CopybookTintMode = CopybookTintMode.FAINT_INK
 
     // Geometry buffers
     private lateinit var quadBuffer: FloatBuffer
@@ -115,6 +137,7 @@ class PaperGLRenderer(
 
     // Current paper / render parameters
     private var paperType: PaperType = PaperType.RAW_XUAN
+    private var deskMaterial: DeskMaterial = DeskMaterial.WALNUT
     private var inkColor: InkColorPreset = InkColorPreset.OIL_SOOT
     private var gridStyle: GridStyle = GridStyle.MI_ZI
     private var gridCols: Int = 6
@@ -218,6 +241,14 @@ class PaperGLRenderer(
         commands.add(Command.UpdatePaper(paper))
     }
 
+    fun setPaperFormat(format: PaperFormat) {
+        commands.add(Command.UpdatePaperFormat(format))
+    }
+
+    fun setDeskMaterial(material: DeskMaterial) {
+        commands.add(Command.UpdateDeskMaterial(material))
+    }
+
     fun setGrid(style: GridStyle, cols: Int, rows: Int, visible: Boolean) {
         commands.add(Command.UpdateGrid(style, cols, rows, visible))
     }
@@ -234,12 +265,17 @@ class PaperGLRenderer(
         commands.add(Command.FastBakeWetToFixed(iterations))
     }
 
+    fun setCopybook(template: CopybookTemplate?, opacity: Float, tintMode: CopybookTintMode) {
+        commands.add(Command.UpdateCopybook(template, opacity, tintMode))
+    }
+
     fun exportBitmap(
         transparentInkOnly: Boolean,
         includeGrid: Boolean,
+        includeCopybook: Boolean = false,
         onComplete: (Bitmap) -> Unit
     ) {
-        commands.add(Command.ExportPng(transparentInkOnly, includeGrid, onComplete))
+        commands.add(Command.ExportPng(transparentInkOnly, includeGrid, includeCopybook, onComplete))
     }
 
     fun getMeasuredFps(): Float = lastMeasuredFps
@@ -331,6 +367,36 @@ class PaperGLRenderer(
                     regeneratePaperFiberTexture()
                     needsComposite = true
                 }
+                is Command.UpdatePaperFormat -> {
+                    if (canvasWidth != cmd.format.widthPx || canvasHeight != cmd.format.heightPx) {
+                        canvasWidth = cmd.format.widthPx
+                        canvasHeight = cmd.format.heightPx
+                        liveRibbonFloatCount = 0
+                        predictedTailArray = FloatArray(0)
+                        wetActiveFrames = 0
+                        recreateCanvasFbos()
+                        activeCopybook?.let { uploadCopybookTexture(it) }
+                        needsComposite = true
+                    }
+                }
+                is Command.UpdateCopybook -> {
+                    val templateChanged = activeCopybook?.id != cmd.template?.id
+                    activeCopybook = cmd.template
+                    copybookOpacity = cmd.opacity.coerceIn(0.05f, 0.85f)
+                    copybookTint = cmd.tintMode
+                    if (templateChanged) {
+                        if (cmd.template != null) {
+                            uploadCopybookTexture(cmd.template)
+                        } else {
+                            clearCopybookTexture()
+                        }
+                    }
+                    needsComposite = true
+                }
+                is Command.UpdateDeskMaterial -> {
+                    deskMaterial = cmd.material
+                    needsComposite = true
+                }
                 is Command.UpdateGrid -> {
                     gridStyle = cmd.style
                     gridCols = cmd.cols
@@ -364,7 +430,7 @@ class PaperGLRenderer(
                         flushStampsToWetFbo(stampBatch)
                         stampBatch.clear()
                     }
-                    val bmp = renderExportBitmap(cmd.transparentInkOnly, cmd.includeGrid)
+                    val bmp = renderExportBitmap(cmd.transparentInkOnly, cmd.includeGrid, cmd.includeCopybook)
                     cmd.onComplete(bmp)
                 }
             }
@@ -524,6 +590,7 @@ class PaperGLRenderer(
             wet = wet,
             transparentExport = false,
             gridVisible = showGrid,
+            copybookVisible = activeCopybook != null,
             useViewportTransform = true
         )
 
@@ -537,8 +604,12 @@ class PaperGLRenderer(
                 canvasWidth.toFloat(),
                 canvasHeight.toFloat()
             )
+            val (fitX, fitY) = PaperViewportMath.computeAspectFitScale(
+                surfaceWidth, surfaceHeight, canvasWidth, canvasHeight
+            )
             GLES30.glUniform2f(GLES30.glGetUniformLocation(progLiveRibbon, "uPanOffset"), panX, panY)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progLiveRibbon, "uZoom"), zoom)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(progLiveRibbon, "uAspectFitScale"), fitX, fitY)
             GLES30.glUniform3fv(GLES30.glGetUniformLocation(progLiveRibbon, "uInkAbsorptionRgb"), 1, inkColor.absorptionRgb, 0)
             GLES30.glUniform3fv(GLES30.glGetUniformLocation(progLiveRibbon, "uPaperBaseRgb"), 1, paperType.baseColorRgb, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -592,6 +663,7 @@ class PaperGLRenderer(
         wet: GlUtils.FboTarget,
         transparentExport: Boolean,
         gridVisible: Boolean,
+        copybookVisible: Boolean,
         useViewportTransform: Boolean
     ) {
         GLES30.glUseProgram(progComposite)
@@ -607,6 +679,21 @@ class PaperGLRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, wet.texId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progComposite, "uWetInkTex"), 2)
 
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copybookTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(progComposite, "uCopybookTex"), 3)
+
+        val showCopy = copybookVisible && activeCopybook != null && copybookTexId != 0 && !transparentExport
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(progComposite, "uShowCopybook"), if (showCopy) 1 else 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progComposite, "uCopybookOpacity"), copybookOpacity)
+        val tintRgb = if (paperType.hasGoldFlecks && copybookTint == CopybookTintMode.VERMILION_TRACE) {
+            // Gold tracing tint on red Xuan paper so tracing stays clearly legible!
+            floatArrayOf(0.95f, 0.80f, 0.36f)
+        } else {
+            copybookTint.tintRgb
+        }
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progComposite, "uCopybookColorRgb"), 1, tintRgb, 0)
+
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(progComposite, "uPaperBaseRgb"), 1, paperType.baseColorRgb, 0)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(progComposite, "uInkAbsorptionRgb"), 1, inkColor.absorptionRgb, 0)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progComposite, "uHasGoldFlecks"), if (paperType.hasGoldFlecks) 1f else 0f)
@@ -617,17 +704,32 @@ class PaperGLRenderer(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progComposite, "uTransparentExport"), if (transparentExport) 1 else 0)
 
         if (useViewportTransform) {
+            val (fitX, fitY) = PaperViewportMath.computeAspectFitScale(
+                surfaceWidth, surfaceHeight, canvasWidth, canvasHeight
+            )
+            val deskHex = deskMaterial.secondaryHex
+            val dr = ((deskHex shr 16) and 0xFF) / 255f
+            val dg = ((deskHex shr 8) and 0xFF) / 255f
+            val db = (deskHex and 0xFF) / 255f
             GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uPanOffset"), panX, panY)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progComposite, "uZoom"), zoom)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uAspectFitScale"), fitX, fitY)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progComposite, "uDeskBgRgb"), dr, dg, db)
         } else {
             GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uPanOffset"), 0f, 0f)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progComposite, "uZoom"), 1f)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uAspectFitScale"), 1f, 1f)
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(progComposite, "uDeskBgRgb"), 0f, 0f, 0f)
         }
 
         drawFullscreenQuad()
     }
 
-    private fun renderExportBitmap(transparentInkOnly: Boolean, includeGrid: Boolean): Bitmap {
+    private fun renderExportBitmap(
+        transparentInkOnly: Boolean,
+        includeGrid: Boolean,
+        includeCopybook: Boolean
+    ): Bitmap {
         val paper = paperFiberFbo ?: return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val fixed = fixedInkFbo ?: return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val wet = wetFboA ?: return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
@@ -645,6 +747,7 @@ class PaperGLRenderer(
             wet = wet,
             transparentExport = transparentInkOnly,
             gridVisible = includeGrid && !transparentInkOnly,
+            copybookVisible = includeCopybook && !transparentInkOnly,
             useViewportTransform = false
         )
 
@@ -734,6 +837,44 @@ class PaperGLRenderer(
             "LiveRibbon"
         )
 
+        recreateCanvasFbos()
+        initCopybookTexture()
+    }
+
+    private fun initCopybookTexture() {
+        val arr = IntArray(1)
+        GLES30.glGenTextures(1, arr, 0)
+        copybookTexId = arr[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copybookTexId)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        clearCopybookTexture()
+    }
+
+    private fun clearCopybookTexture() {
+        if (copybookTexId == 0) return
+        val empty = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copybookTexId)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, empty, 0)
+        empty.recycle()
+    }
+
+    private fun uploadCopybookTexture(template: CopybookTemplate) {
+        if (copybookTexId == 0) initCopybookTexture()
+        val bmp = CopybookRasterizer.renderTemplateMask(template, canvasWidth, canvasHeight)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copybookTexId)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        bmp.recycle()
+    }
+
+    private fun recreateCanvasFbos() {
+        paperFiberFbo?.destroy()
+        fixedInkFbo?.destroy()
+        wetFboA?.destroy()
+        wetFboB?.destroy()
+
         paperFiberFbo = GlUtils.createFbo(canvasWidth, canvasHeight, preferHalfFloat = false)
         fixedInkFbo = GlUtils.createFbo(canvasWidth, canvasHeight, preferHalfFloat = true)
         wetFboA = GlUtils.createFbo(canvasWidth, canvasHeight, preferHalfFloat = true)
@@ -747,6 +888,10 @@ class PaperGLRenderer(
         fixedInkFbo?.destroy(); fixedInkFbo = null
         wetFboA?.destroy(); wetFboA = null
         wetFboB?.destroy(); wetFboB = null
+        if (copybookTexId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(copybookTexId), 0)
+            copybookTexId = 0
+        }
         intArrayOf(progPaperGen, progBrushStamp, progCapillarySim, progFixation, progComposite, progLiveRibbon)
             .filter { it != 0 }
             .forEach { GLES30.glDeleteProgram(it) }

@@ -6,13 +6,25 @@ out vec4 fragColor;
 
 uniform sampler2D uStateTex; // R=vx, G=vy, B=inkPlumeDensity, A=rippleHeight
 uniform vec2 uTexelSize;
+uniform float uViewAspect;     // Preserves exact circle geometry across all layouts
 uniform float uWaterTurbidity; // 0 = crystal clear celadon water, 1 = murky dark wash
 uniform vec3 uInkTintRgb;
 uniform vec2 uTouchPos;
 uniform float uTouchActive;
 
+vec2 toIsoUv(vec2 uv, float aspect) {
+    vec2 c = uv - 0.5;
+    if (aspect > 1.0) {
+        c.x *= aspect;
+    } else {
+        c.y /= max(aspect, 0.01);
+    }
+    return c + 0.5;
+}
+
 void main() {
-    vec2 centered = vUv - vec2(0.5);
+    vec2 isoUv = toIsoUv(vUv, uViewAspect);
+    vec2 centered = isoUv - vec2(0.5);
     float r = length(centered);
     float outerRadius = 0.482;
     float waterRadius = 0.415;
@@ -41,13 +53,13 @@ void main() {
 
     if (r < waterRadius + 0.012) {
         float waterMask = smoothstep(waterRadius + 0.012, waterRadius - 0.012, r);
-        vec4 sim = texture(uStateTex, vUv);
+        vec4 sim = texture(uStateTex, isoUv);
 
         // Compute water ripple normal for glistening reflections & caustics
-        float rL = texture(uStateTex, vUv - vec2(uTexelSize.x, 0.0)).a;
-        float rR = texture(uStateTex, vUv + vec2(uTexelSize.x, 0.0)).a;
-        float rD = texture(uStateTex, vUv - vec2(0.0, uTexelSize.y)).a;
-        float rU = texture(uStateTex, vUv + vec2(0.0, uTexelSize.y)).a;
+        float rL = texture(uStateTex, isoUv - vec2(uTexelSize.x, 0.0)).a;
+        float rR = texture(uStateTex, isoUv + vec2(uTexelSize.x, 0.0)).a;
+        float rD = texture(uStateTex, isoUv - vec2(0.0, uTexelSize.y)).a;
+        float rU = texture(uStateTex, isoUv + vec2(0.0, uTexelSize.y)).a;
         vec3 waterNormal = normalize(vec3((rL - rR) * 5.2, (rD - rU) * 5.2, 1.0));
 
         // Recessed porcelain bottom visible through clear water (fades as water gets murky)
@@ -75,7 +87,7 @@ void main() {
 
         // Gentle brush tip ring underwater during active rinsing (Mali-safe square)
         if (uTouchActive > 0.5) {
-            float d = length(vUv - uTouchPos);
+            float d = length(isoUv - uTouchPos);
             float tw = (d - 0.055) / 0.022;
             float tipRing = exp(-(tw * tw));
             waterColor += vec3(0.32, 0.38, 0.36) * tipRing * 0.35;

@@ -4,8 +4,12 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.moyan.calligraphy.data.AppUpdateManager
 import com.moyan.calligraphy.data.ArtworkExporter
 import com.moyan.calligraphy.data.ExportResult
+import com.moyan.calligraphy.data.InstallLaunchOutcome
+import com.moyan.calligraphy.data.UpdateMirrorRoute
+import com.moyan.calligraphy.data.UpdateUiState
 import com.moyan.calligraphy.engine.BrushInkLoad
 import com.moyan.calligraphy.engine.BrushMeshBuilder
 import com.moyan.calligraphy.engine.GestureAction
@@ -17,15 +21,19 @@ import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.ArtworkDocument
 import com.moyan.calligraphy.model.BrushType
+import com.moyan.calligraphy.model.CopybookTemplate
+import com.moyan.calligraphy.model.CopybookTintMode
 import com.moyan.calligraphy.model.DeskMaterial
 import com.moyan.calligraphy.model.GridStyle
 import com.moyan.calligraphy.model.InkColorPreset
+import com.moyan.calligraphy.model.PaperFormat
 import com.moyan.calligraphy.model.PaperType
 import com.moyan.calligraphy.model.RecordedSample
 import com.moyan.calligraphy.model.StrokeRecord
 import com.moyan.calligraphy.render.DisplayRefreshInfo
 import com.moyan.calligraphy.render.PaperGLRenderer
 import com.moyan.calligraphy.render.PaperSurfaceView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +42,7 @@ import java.util.UUID
 
 data class DeskUiConfig(
     val paperType: PaperType = PaperType.RAW_XUAN,
+    val paperFormat: PaperFormat = PaperFormat.LANDSCAPE_7_5,
     val gridStyle: GridStyle = GridStyle.MI_ZI,
     val gridColumns: Int = 6,
     val gridRows: Int = 4,
@@ -47,8 +56,13 @@ data class DeskUiConfig(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val strokeCount: Int = 0,
-    val measuredFps: Float = 144f,
-    val displayInfo: DisplayRefreshInfo = DisplayRefreshInfo(144f, 144f, 2800, 2000, true),
+    val measuredFps: Float = 120f,
+    val displayInfo: DisplayRefreshInfo = DisplayRefreshInfo(120f, 120f, 2800, 2000, true),
+    val foldPosture: FoldPostureInfo = FoldPostureInfo(),
+    val activeFormFactor: DeskFormFactor = DeskFormFactor.TABLET_WIDE,
+    val activeCopybook: CopybookTemplate? = null,
+    val copybookOpacity: Float = 0.30f,
+    val copybookTintMode: CopybookTintMode = CopybookTintMode.FAINT_INK,
     val statusToast: String? = null,
     val savedArtworks: List<ArtworkDocument> = emptyList()
 )
@@ -59,11 +73,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     val sampler = StylusInputSampler()
     val paperRenderer = PaperGLRenderer(application.applicationContext)
     val replayController = StrokeReplayController(paperRenderer, viewModelScope)
+    val updateManager = AppUpdateManager(application.applicationContext)
     private val exporter = ArtworkExporter(application.applicationContext)
     private val meshBuilder = BrushMeshBuilder()
 
     val inkState: StateFlow<InkStudioState> = inkStateMachine.state
     val replayState: StateFlow<ReplayUiState> = replayController.replayState
+    val updateState: StateFlow<UpdateUiState> = updateManager.uiState
+    private var updateJob: Job? = null
 
     private val _deskConfig = MutableStateFlow(DeskUiConfig())
     val deskConfig: StateFlow<DeskUiConfig> = _deskConfig.asStateFlow()
@@ -79,8 +96,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     private var activeStrokeColor: InkColorPreset = InkColorPreset.OIL_SOOT
     private var lastSampleTimeMs: Long = 0L
     private var strokeMarkedPaper: Boolean = false
+    private var hasUserCustomizedPaperFormat: Boolean = false
 
     init {
+        sampler.screenDensity = application.resources.displayMetrics.density
         paperRenderer.start()
         paperRenderer.onFpsUpdate = { fps ->
             _deskConfig.value = _deskConfig.value.copy(measuredFps = fps)
@@ -96,6 +115,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
 
     fun updateDisplayRefreshInfo(info: DisplayRefreshInfo) {
         _deskConfig.value = _deskConfig.value.copy(displayInfo = info)
+    }
+
+    fun updateFoldPosture(posture: FoldPostureInfo) {
+        _deskConfig.value = _deskConfig.value.copy(foldPosture = posture)
+    }
+
+    /**
+     * Called when screen size or foldable posture updates (e.g. Find N5 fold/unfold).
+     * Automatically adapts the initial blank paper format before the user writes, while
+     * strictly preserving existing ink artwork if strokes already exist!
+     */
+    fun onAdaptiveLayoutUpdated(layout: AdaptiveDeskLayout, density: Float) {
+        sampler.screenDensity = density
+        val prev = _deskConfig.value
+        val shouldAutoAdoptFormat = !hasUserCustomizedPaperFormat &&
+            committedStrokes.isEmpty() &&
+            !replayState.value.isReplaying &&
+            prev.paperFormat != layout.recommendedPaperFormat
+
+        if (shouldAutoAdoptFormat) {
+            val fmt = layout.recommendedPaperFormat
+            paperRenderer.setPaperFormat(fmt)
+            paperRenderer.setGrid(prev.gridStyle, fmt.defaultGridCols, fmt.defaultGridRows, prev.showGrid)
+            _deskConfig.value = prev.copy(
+                activeFormFactor = layout.formFactor,
+                paperFormat = fmt,
+                gridColumns = fmt.defaultGridCols,
+                gridRows = fmt.defaultGridRows
+            )
+        } else if (prev.activeFormFactor != layout.formFactor) {
+            _deskConfig.value = prev.copy(activeFormFactor = layout.formFactor)
+        }
     }
 
     // --- PaperSurfaceView.StrokeCallback ---
@@ -219,6 +270,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
         paperRenderer.setPaperType(paper)
     }
 
+    fun selectPaperFormat(format: PaperFormat) {
+        hasUserCustomizedPaperFormat = true
+        replayController.stopReplay()
+        val cur = _deskConfig.value
+        if (cur.paperFormat == format) return
+        committedStrokes.clear()
+        redoStack.clear()
+        paperRenderer.setPaperFormat(format)
+        paperRenderer.setGrid(cur.gridStyle, format.defaultGridCols, format.defaultGridRows, cur.showGrid)
+        _deskConfig.value = cur.copy(
+            paperFormat = format,
+            gridColumns = format.defaultGridCols,
+            gridRows = format.defaultGridRows,
+            canUndo = false,
+            canRedo = false,
+            strokeCount = 0
+        )
+        showToast("已切换画幅为 ${format.displayName}（${format.widthPx}×${format.heightPx}）")
+    }
+
     fun selectGrid(style: GridStyle, cols: Int = _deskConfig.value.gridColumns, rows: Int = _deskConfig.value.gridRows) {
         val visible = style != GridStyle.NONE
         _deskConfig.value = _deskConfig.value.copy(
@@ -237,6 +308,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
 
     fun selectDeskMaterial(material: DeskMaterial) {
         _deskConfig.value = _deskConfig.value.copy(deskMaterial = material)
+        paperRenderer.setDeskMaterial(material)
     }
 
     fun setStylusOnlyMode(enabled: Boolean) {
@@ -300,9 +372,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     fun exportPng(
         transparentInkOnly: Boolean,
         includeGrid: Boolean,
+        includeCopybook: Boolean = false,
         onResult: (ExportResult) -> Unit
     ) {
-        paperRenderer.exportBitmap(transparentInkOnly, includeGrid) { bitmap: Bitmap ->
+        paperRenderer.exportBitmap(transparentInkOnly, includeGrid, includeCopybook) { bitmap: Bitmap ->
             viewModelScope.launch {
                 val res = exporter.savePngToGallery(bitmap, "习作", transparentInkOnly)
                 bitmap.recycle()
@@ -311,6 +384,85 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
                     else "导出失败：${res.errorMessage}"
                 )
                 onResult(res)
+            }
+        }
+    }
+
+    // --- Copybook Tracing Templates (诗词碑帖临摹) ---
+
+    fun applyCopybook(template: CopybookTemplate?, matchRecommendedPreset: Boolean = true) {
+        val cur = _deskConfig.value
+        if (template == null) {
+            paperRenderer.setCopybook(null, cur.copybookOpacity, cur.copybookTintMode)
+            _deskConfig.value = cur.copy(activeCopybook = null)
+            showToast("已收起临摹字帖")
+            return
+        }
+
+        if (matchRecommendedPreset) {
+            if (cur.paperFormat != template.recommendedFormat && committedStrokes.isEmpty()) {
+                hasUserCustomizedPaperFormat = true
+                paperRenderer.setPaperFormat(template.recommendedFormat)
+                _deskConfig.value = _deskConfig.value.copy(paperFormat = template.recommendedFormat)
+            }
+            selectPaper(template.recommendedPaper)
+            selectGrid(template.recommendedGrid, template.gridCols, template.gridRows)
+        }
+
+        val updated = _deskConfig.value.copy(activeCopybook = template)
+        _deskConfig.value = updated
+        paperRenderer.setCopybook(template, updated.copybookOpacity, updated.copybookTintMode)
+        showToast("已铺设临摹字帖：${template.title}")
+    }
+
+    fun setCopybookOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0.08f, 0.82f)
+        val cur = _deskConfig.value.copy(copybookOpacity = clamped)
+        _deskConfig.value = cur
+        paperRenderer.setCopybook(cur.activeCopybook, clamped, cur.copybookTintMode)
+    }
+
+    fun setCopybookTintMode(mode: CopybookTintMode) {
+        val cur = _deskConfig.value.copy(copybookTintMode = mode)
+        _deskConfig.value = cur
+        paperRenderer.setCopybook(cur.activeCopybook, cur.copybookOpacity, mode)
+    }
+
+    // --- In-App GitHub Updater ---
+
+    fun selectUpdateRoute(route: UpdateMirrorRoute) {
+        updateManager.selectRoute(route)
+    }
+
+    fun checkForUpdates() {
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            updateManager.checkForUpdates()
+        }
+    }
+
+    fun downloadUpdate() {
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            updateManager.downloadSelectedRelease()
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+        updateJob = null
+    }
+
+    fun installDownloadedUpdate() {
+        when (updateManager.launchSystemInstaller()) {
+            InstallLaunchOutcome.LAUNCHED_INSTALLER -> {
+                showToast("已调起系统安装器，请确认完成安装")
+            }
+            InstallLaunchOutcome.NEED_UNKNOWN_SOURCES_PERMISSION -> {
+                showToast("请先开启「允许安装未知应用」权限，返回后再次点击立即安装")
+            }
+            InstallLaunchOutcome.FAILED -> {
+                showToast("调起安装器失败，请尝试重新下载安装包")
             }
         }
     }
@@ -344,6 +496,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
 
     fun loadArtworkDocument(doc: ArtworkDocument, startReplay: Boolean = false) {
         replayController.stopReplay()
+        val matchedFormat = PaperFormat.entries.firstOrNull {
+            it.widthPx == doc.canvasWidth && it.heightPx == doc.canvasHeight
+        } ?: PaperFormat.LANDSCAPE_7_5
+        hasUserCustomizedPaperFormat = true
+        paperRenderer.setPaperFormat(matchedFormat)
+        _deskConfig.value = _deskConfig.value.copy(paperFormat = matchedFormat)
         selectPaper(doc.paperType)
         selectGrid(doc.gridStyle, doc.gridColumns, doc.gridRows)
         committedStrokes.clear()

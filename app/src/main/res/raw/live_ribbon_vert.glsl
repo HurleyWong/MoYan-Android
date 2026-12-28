@@ -9,6 +9,7 @@ layout(location = 3) in vec2 aBrushMeta;    // x = strandDensity, y = radius
 uniform vec2 uCanvasSize;
 uniform vec2 uPanOffset;
 uniform float uZoom;
+uniform vec2 uAspectFitScale;
 
 out vec2 vCanvasUv;
 out vec2 vUvStroke;
@@ -17,8 +18,8 @@ out vec2 vBrushMeta;
 
 void main() {
     vec2 paperUv = vec2(aPos.x / uCanvasSize.x, 1.0 - aPos.y / uCanvasSize.y);
-    // Apply exact inverse of paper_composite_frag's viewport zoom/pan mapping
-    vec2 screenUv = (paperUv + uPanOffset - 0.5) * uZoom + 0.5;
+    // Apply exact inverse of paper_composite_frag's aspect-preserving zoom/pan mapping
+    vec2 screenUv = (paperUv + uPanOffset - 0.5) * uZoom / uAspectFitScale + 0.5;
     vec2 ndc = screenUv * 2.0 - 1.0;
 
     vCanvasUv = paperUv;

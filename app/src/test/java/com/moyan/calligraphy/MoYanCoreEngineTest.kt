@@ -1,5 +1,7 @@
 package com.moyan.calligraphy
 
+import com.moyan.calligraphy.data.UpdateMirrorRoute
+import com.moyan.calligraphy.data.VersionComparator
 import com.moyan.calligraphy.engine.BrushMeshBuilder
 import com.moyan.calligraphy.engine.InkPhase
 import com.moyan.calligraphy.engine.InkStateMachine
@@ -8,8 +10,15 @@ import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.ArtworkDocument
 import com.moyan.calligraphy.model.BrushType
+import com.moyan.calligraphy.model.CopybookCategory
+import com.moyan.calligraphy.model.CopybookLibrary
 import com.moyan.calligraphy.model.GridStyle
+import com.moyan.calligraphy.model.PaperFormat
 import com.moyan.calligraphy.model.PaperType
+import com.moyan.calligraphy.render.PaperViewportMath
+import com.moyan.calligraphy.ui.DeskFormFactor
+import com.moyan.calligraphy.ui.DevicePostureClassifier
+import com.moyan.calligraphy.ui.FoldPostureInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,5 +159,112 @@ class MoYanCoreEngineTest {
         assertEquals(original.gridStyle, restored.gridStyle)
         assertEquals(original.strokes.size, restored.strokes.size)
         assertEquals(original.strokes.first().samples.size, restored.strokes.first().samples.size)
+    }
+
+    @Test
+    fun devicePostureClassifier_adaptsPhoneFindN5AndTabletAccurately() {
+        // 1. Standard bar phone / OPPO Find N5 folded cover screen (~390x880dp)
+        val phonePortrait = DevicePostureClassifier.classify(widthDp = 390, heightDp = 880)
+        assertEquals(DeskFormFactor.PHONE_PORTRAIT, phonePortrait.formFactor)
+        assertEquals(PaperFormat.PORTRAIT_5_7, phonePortrait.recommendedPaperFormat)
+        assertTrue(phonePortrait.usesBottomDock)
+
+        // 2. Standard phone rotated to landscape (~880x390dp)
+        val phoneLand = DevicePostureClassifier.classify(widthDp = 880, heightDp = 390)
+        assertEquals(DeskFormFactor.PHONE_LANDSCAPE, phoneLand.formFactor)
+        assertEquals(PaperFormat.LANDSCAPE_7_5, phoneLand.recommendedPaperFormat)
+
+        // 3. OPPO Find N5 unfolded inner screen FLAT (~750x825dp near-square)
+        val findN5Unfolded = DevicePostureClassifier.classify(
+            widthDp = 750,
+            heightDp = 825,
+            posture = FoldPostureInfo(hasFoldingFeature = true, isHalfOpened = false)
+        )
+        assertEquals(DeskFormFactor.FOLDABLE_UNFOLDED, findN5Unfolded.formFactor)
+        assertEquals(PaperFormat.SQUARE_DOUFANG, findN5Unfolded.recommendedPaperFormat)
+
+        // 4. OPPO Find N5 half-opened Tabletop posture (horizontal hinge)
+        val findN5Tabletop = DevicePostureClassifier.classify(
+            widthDp = 825,
+            heightDp = 750,
+            posture = FoldPostureInfo(hasFoldingFeature = true, isHalfOpened = true, isHorizontalHinge = true)
+        )
+        assertEquals(DeskFormFactor.FOLDABLE_TABLETOP, findN5Tabletop.formFactor)
+        assertTrue(findN5Tabletop.usesBottomDock)
+
+        // 5. OPPO Find N5 half-opened Book posture (vertical hinge)
+        val findN5Book = DevicePostureClassifier.classify(
+            widthDp = 750,
+            heightDp = 825,
+            posture = FoldPostureInfo(hasFoldingFeature = true, isHalfOpened = true, isHorizontalHinge = false)
+        )
+        assertEquals(DeskFormFactor.FOLDABLE_BOOK, findN5Book.formFactor)
+
+        // 6. OPPO Pad 2 wide landscape tablet (~1050x750dp)
+        val pad2 = DevicePostureClassifier.classify(widthDp = 1050, heightDp = 750)
+        assertEquals(DeskFormFactor.TABLET_WIDE, pad2.formFactor)
+        assertEquals(PaperFormat.LANDSCAPE_7_5, pad2.recommendedPaperFormat)
+    }
+
+    @Test
+    fun paperViewportMath_preservesIsotropicAspectAcrossNarrowPhoneAndSquareFoldable() {
+        // Center of view always maps cleanly to center of paper regardless of screen shape
+        val (cx1, cy1) = PaperViewportMath.viewToCanvas(
+            viewX = 540f, viewY = 1000f,
+            viewWidth = 1080, viewHeight = 2000,
+            canvasWidth = 1400, canvasHeight = 1960,
+            zoom = 1f, panX = 0f, panY = 0f
+        )
+        assertEquals(700f, cx1, 0.5f)
+        assertEquals(980f, cy1, 0.5f)
+
+        // Moving 100px horizontally vs 100px vertically in view space must map to IDENTICAL
+        // canvas pixel delta (zero stretching even when a 7:5 paper is shown on a 1:1 foldable!)
+        val (x0, y0) = PaperViewportMath.viewToCanvas(
+            viewX = 500f, viewY = 500f,
+            viewWidth = 1000, viewHeight = 1000,
+            canvasWidth = 1960, canvasHeight = 1400,
+            zoom = 1f, panX = 0f, panY = 0f
+        )
+        val (x1, _) = PaperViewportMath.viewToCanvas(
+            viewX = 600f, viewY = 500f,
+            viewWidth = 1000, viewHeight = 1000,
+            canvasWidth = 1960, canvasHeight = 1400,
+            zoom = 1f, panX = 0f, panY = 0f
+        )
+        val (_, y1) = PaperViewportMath.viewToCanvas(
+            viewX = 500f, viewY = 600f,
+            viewWidth = 1000, viewHeight = 1000,
+            canvasWidth = 1960, canvasHeight = 1400,
+            zoom = 1f, panX = 0f, panY = 0f
+        )
+        assertEquals(x1 - x0, y1 - y0, 0.5f)
+    }
+
+    @Test
+    fun versionComparator_andMirrorRoutes_handleTagsAndUrlsCorrectly() {
+        assertTrue(VersionComparator.isNewer("v0.2.0", "0.1.0"))
+        assertTrue(VersionComparator.isNewer("0.2.1", "0.2.0"))
+        assertTrue(VersionComparator.isNewer("v1.0.0", "0.9.9"))
+        assertFalse(VersionComparator.isNewer("v0.2.0", "0.2.0"))
+        assertFalse(VersionComparator.isNewer("v0.1.9", "0.2.0"))
+
+        val rawUrl = "https://github.com/HurleyWong/MoYan-Android/releases/download/v0.2.0/MoYan-Android-0.2.0.apk"
+        assertEquals(rawUrl, UpdateMirrorRoute.DIRECT.rewriteUrl(rawUrl))
+        val mirrored = UpdateMirrorRoute.GH_PROXY_COM.rewriteUrl(rawUrl)
+        assertEquals("https://gh-proxy.com/$rawUrl", mirrored)
+        // Must not double-prefix if already rewritten
+        assertEquals(mirrored, UpdateMirrorRoute.GH_PROXY_COM.rewriteUrl(mirrored))
+    }
+
+    @Test
+    fun copybookLibrary_containsFamousStelesAndPoetryWithValidLayouts() {
+        assertTrue(CopybookLibrary.allTemplates.size >= 9)
+        assertTrue(CopybookLibrary.allTemplates.any { it.category == CopybookCategory.STELE })
+        assertTrue(CopybookLibrary.allTemplates.any { it.category == CopybookCategory.POETRY })
+        CopybookLibrary.allTemplates.forEach { t ->
+            assertTrue("Template ${t.id} must contain text lines", t.lines.isNotEmpty())
+            assertEquals(t, CopybookLibrary.findById(t.id))
+        }
     }
 }

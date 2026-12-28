@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,9 +38,8 @@ import com.moyan.calligraphy.model.InkColorPreset
 import com.moyan.calligraphy.ui.theme.MoYanColors
 
 /**
- * Top-down wooden calligraphy brush rack (笔搁) rendering all four brushes
- * (狼毫 / 兼毫 / 羊毫 / 斗笔) with REAL-TIME dynamic ink staining across each brush's
- * tapered bristles matching its individual [BrushInkLoad] (tipInk, bellyInk, waterLoad).
+ * Full top-down wooden calligraphy brush rack (笔搁) for tablets, unfolded foldables,
+ * and tabletop lower console. Renders all four brushes with live bristle ink staining.
  */
 @Composable
 fun BrushRackPanel(
@@ -47,15 +47,16 @@ fun BrushRackPanel(
     brushLoads: Map<BrushType, BrushInkLoad>,
     inkColor: InkColorPreset,
     onSelectBrush: (BrushType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactRowHeight: Boolean = false
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0x6616110D))
             .border(1.dp, MoYanColors.PanelBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 9.dp, vertical = if (compactRowHeight) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactRowHeight) 4.dp else 5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -83,7 +84,139 @@ fun BrushRackPanel(
                 load = load,
                 inkColor = inkColor,
                 selected = selected,
+                compact = compactRowHeight,
                 onClick = { onSelectBrush(brush) }
+            )
+        }
+    }
+}
+
+/**
+ * Compact 4-brush selector tailored for regular phones (portrait bottom dock) and
+ * OPPO Find N5 folded cover screen. Preserves live bristle ink-staining preview in tight width.
+ */
+@Composable
+fun CompactBrushDock(
+    activeBrush: BrushType,
+    brushLoads: Map<BrushType, BrushInkLoad>,
+    inkColor: InkColorPreset,
+    onSelectBrush: (BrushType) -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalGrid: Boolean = false
+) {
+    val containerMod = modifier
+        .clip(RoundedCornerShape(12.dp))
+        .background(Color(0x6616110D))
+        .border(1.dp, MoYanColors.PanelBorder, RoundedCornerShape(12.dp))
+        .padding(5.dp)
+
+    if (horizontalGrid) {
+        Row(
+            modifier = containerMod,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BrushType.entries.forEach { brush ->
+                CompactBrushChip(
+                    brush = brush,
+                    load = brushLoads[brush] ?: BrushInkLoad(),
+                    inkColor = inkColor,
+                    selected = brush == activeBrush,
+                    onClick = { onSelectBrush(brush) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = containerMod,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            BrushType.entries.forEach { brush ->
+                CompactBrushChip(
+                    brush = brush,
+                    load = brushLoads[brush] ?: BrushInkLoad(),
+                    inkColor = inkColor,
+                    selected = brush == activeBrush,
+                    onClick = { onSelectBrush(brush) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactBrushChip(
+    brush: BrushType,
+    load: BrushInkLoad,
+    inkColor: InkColorPreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (selected) Color(0x52C8A662) else Color(0x20000000)
+    val border = if (selected) MoYanColors.BrassGold.copy(alpha = 0.85f) else Color.Transparent
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = brush.displayName,
+            color = if (selected) MoYanColors.XuanIvory else MoYanColors.WarmParchment.copy(alpha = 0.82f),
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
+        // Mini live-stained brush tip icon
+        Canvas(modifier = Modifier.size(width = 30.dp, height = 14.dp)) {
+            val w = size.width
+            val h = size.height
+            val cy = h * 0.5f
+            val tipX = 1f
+            val ferruleX = w * 0.62f
+            val halfH = h * when (brush) {
+                BrushType.LANG_HAO -> 0.28f
+                BrushType.JIAN_HAO -> 0.34f
+                BrushType.YANG_HAO -> 0.41f
+                BrushType.DOU_BI -> 0.48f
+            }
+
+            // Shaft stub
+            drawRoundRect(
+                color = Color(brush.shaftColorHex),
+                topLeft = Offset(ferruleX, cy - halfH * 0.52f),
+                size = Size(w - ferruleX, halfH * 1.04f),
+                cornerRadius = CornerRadius(2f, 2f)
+            )
+            val cleanHair = when (brush) {
+                BrushType.LANG_HAO -> Color(0xFFC89D6C)
+                BrushType.JIAN_HAO -> Color(0xFFDCD3C2)
+                BrushType.YANG_HAO -> Color(0xFFEFEAE0)
+                BrushType.DOU_BI -> Color(0xFFE4DAC8)
+            }
+            val inkSolid = Color(inkColor.previewHex)
+            val tipCol = lerp(cleanHair, inkSolid, (load.tipInk * 1.15f).coerceIn(0f, 1f))
+            val rootCol = lerp(cleanHair, inkSolid, (load.bellyInk * 0.65f).coerceIn(0f, 0.85f))
+
+            val path = Path().apply {
+                moveTo(tipX, cy)
+                quadraticTo(w * 0.28f, cy - halfH * 1.1f, ferruleX + 1f, cy - halfH * 0.6f)
+                lineTo(ferruleX + 1f, cy + halfH * 0.6f)
+                quadraticTo(w * 0.28f, cy + halfH * 1.1f, tipX, cy)
+                close()
+            }
+            drawPath(
+                path = path,
+                brush = Brush.horizontalGradient(listOf(tipCol, rootCol), startX = tipX, endX = ferruleX)
             )
         }
     }
@@ -95,6 +228,7 @@ private fun BrushRackItem(
     load: BrushInkLoad,
     inkColor: InkColorPreset,
     selected: Boolean,
+    compact: Boolean,
     onClick: () -> Unit
 ) {
     val liftShift by animateFloatAsState(
@@ -109,7 +243,7 @@ private fun BrushRackItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(if (compact) 31.dp else 38.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(rowBg)
             .border(1.dp, rowBorder, RoundedCornerShape(9.dp))
@@ -118,25 +252,25 @@ private fun BrushRackItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Left label
-        Column(modifier = Modifier.weight(0.32f)) {
+        Column(modifier = Modifier.weight(0.34f)) {
             Text(
                 text = brush.displayName,
                 color = if (selected) MoYanColors.XuanIvory else MoYanColors.WarmParchment.copy(alpha = 0.86f),
-                fontSize = 12.sp,
+                fontSize = if (compact) 11.sp else 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
-            Text(
-                text = brush.subtitle,
-                color = MoYanColors.MutedText,
-                fontSize = 9.sp
-            )
+            if (!compact) {
+                Text(
+                    text = brush.subtitle,
+                    color = MoYanColors.MutedText,
+                    fontSize = 9.sp
+                )
+            }
         }
 
-        // Right realistic top-down brush illustration with live bristle ink staining!
         Box(
             modifier = Modifier
-                .weight(0.68f)
+                .weight(0.66f)
                 .fillMaxSize()
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -145,7 +279,6 @@ private fun BrushRackItem(
                 val cy = h * 0.5f
                 val shiftX = -liftShift * 6.dp.toPx()
 
-                // Size proportions vary naturally across 狼毫 -> 斗笔
                 val scale = when (brush) {
                     BrushType.LANG_HAO -> 0.68f
                     BrushType.JIAN_HAO -> 0.82f
@@ -161,7 +294,6 @@ private fun BrushRackItem(
                 val bristleHalfH = (h * 0.25f * scale).coerceIn(4f, h * 0.42f)
                 val shaftHalfH = (h * 0.14f * scale).coerceIn(2.6f, h * 0.28f)
 
-                // Soft drop shadow on wooden rack
                 drawLine(
                     color = Color(0x55000000),
                     start = Offset(tipX + 4f, cy + bristleHalfH * 0.55f),
@@ -169,7 +301,6 @@ private fun BrushRackItem(
                     strokeWidth = shaftHalfH * 1.4f
                 )
 
-                // Wooden/bamboo shaft with subtle cylindrical highlight
                 val shaftBase = Color(brush.shaftColorHex)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
@@ -186,7 +317,6 @@ private fun BrushRackItem(
                     cornerRadius = CornerRadius(shaftHalfH, shaftHalfH)
                 )
 
-                // Horn / ebony ferrule (笔斗)
                 val ferruleBase = Color(brush.ferruleColorHex)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
@@ -203,7 +333,6 @@ private fun BrushRackItem(
                     cornerRadius = CornerRadius(3f, 3f)
                 )
 
-                // Natural hair base color: 狼毫 golden-amber, 兼毫 warm ivory, 羊毫 snow ivory
                 val cleanHairColor = when (brush) {
                     BrushType.LANG_HAO -> Color(0xFFC89D6C)
                     BrushType.JIAN_HAO -> Color(0xFFDCD3C2)
@@ -213,7 +342,6 @@ private fun BrushRackItem(
                 val wetCleanHair = lerp(cleanHairColor, Color(0xFF9C978D), load.waterLoad * 0.28f)
                 val inkColorSolid = Color(inkColor.previewHex)
 
-                // Tip ink and belly ink color gradient across tapered bristles!
                 val tipStained = lerp(wetCleanHair, inkColorSolid, (load.tipInk * 1.15f).coerceIn(0f, 1f))
                 val midStained = lerp(wetCleanHair, inkColorSolid, (load.bellyInk * 0.95f).coerceIn(0f, 1f))
                 val rootStained = lerp(wetCleanHair, inkColorSolid, (load.bellyInk * 0.35f).coerceIn(0f, 0.65f))
@@ -247,7 +375,6 @@ private fun BrushRackItem(
                     )
                 )
 
-                // Subtle wet gloss glint on tip when ink-loaded (especially before 逼墨!)
                 if (load.totalInk > 0.15f || load.excessInk > 0.1f) {
                     val glossAlpha = (0.18f + load.excessInk * 0.45f).coerceIn(0f, 0.65f)
                     drawLine(

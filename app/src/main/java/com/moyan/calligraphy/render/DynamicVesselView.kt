@@ -45,10 +45,7 @@ class DynamicVesselView(
         private const val SIM_RES = 128
     }
 
-    private val thread = HandlerThread(
-        "MoYan-${mode.name}",
-        android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE
-    )
+    private var thread: HandlerThread? = null
     private var glHandler: Handler? = null
     private var choreographer: Choreographer? = null
 
@@ -102,11 +99,11 @@ class DynamicVesselView(
     }
 
     /**
-     * Triggers a gentle meniscus ripple in the inkstone when adding a water drop (注水).
+     * Triggers a gentle meniscus ripple in the upper ink pool (墨池) when adding water (注水).
      */
     fun triggerAddWaterDropRipple() {
         touchUvX = 0.50f
-        touchUvY = 0.44f
+        touchUvY = 0.725f
         touchPressure = 0.9f
         touchActiveMode = 2f
         activeSimFrames = 200
@@ -117,15 +114,31 @@ class DynamicVesselView(
         }, 120L)
     }
 
+    /**
+     * Maps Android view coordinates into the exact isotropic [0..1] vessel UV space
+     * used by `inkstone_render_frag.glsl` and `basin_render_frag.glsl`.
+     */
+    private fun mapToIsoUv(x: Float, y: Float, w: Float, h: Float): Pair<Float, Float> {
+        val rawU = (x / w).coerceIn(0f, 1f)
+        val rawV = (1f - y / h).coerceIn(0f, 1f)
+        val aspect = w / h
+        var cx = rawU - 0.5f
+        var cy = rawV - 0.5f
+        if (aspect > 1f) {
+            cx *= aspect
+        } else {
+            cy /= max(aspect, 0.01f)
+        }
+        return Pair((cx + 0.5f).coerceIn(0f, 1f), (cy + 0.5f).coerceIn(0f, 1f))
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val x = event.x
         val y = event.y
         val w = width.coerceAtLeast(1).toFloat()
         val h = height.coerceAtLeast(1).toFloat()
-        val uvX = (x / w).coerceIn(0f, 1f)
-        // Flip Y to match OpenGL bottom-up UV coordinates in shaders
-        val uvY = (1f - y / h).coerceIn(0f, 1f)
+        val (uvX, uvY) = mapToIsoUv(x, y, w, h)
         val rawPress = event.pressure.coerceIn(0.15f, 1f)
         val nowMs = event.eventTime
 
@@ -199,25 +212,39 @@ class DynamicVesselView(
         dtSec: Float
     ) {
         if (mode == VesselMode.INKSTONE) {
-            // Match poolSdf in inkstone_sim_frag.glsl (GL bottom-up UV): pool at (0.50, 0.44), upper 砚堂 at uvY > 0.68
-            val px = (uvX - 0.50f) / 0.32f
-            val py = (uvY - 0.44f) / 0.28f
-            val poolDist = hypot(px, py)
+            // Classic Rectangular Duan Inkstone (上池下堂):
+            // - Upper sunken 墨池 (y in 0.59..0.86, x in 0.20..0.80) -> DIPPING (蘸墨)
+            // - Sloped pool lip & rim bevel (y in 0.48..0.59 or side bevels when brush has ink) -> WIPING (逼墨)
+            // - Lower broad smooth 砚堂 (y < 0.48) or grindToolSelected -> GRINDING (研墨)
+            val inUpperPool = uvY in 0.59f..0.87f && uvX in 0.19f..0.81f
+            val onPoolLipOrRim = (uvY in 0.48f..0.59f && uvX in 0.16f..0.84f) ||
+                (uvY >= 0.59f && (uvX < 0.21f || uvX > 0.79f))
 
-            val isUpperGrindPad = uvY > 0.68f && uvX in 0.16f..0.84f
             when {
-                grindToolSelected || isUpperGrindPad -> {
+                grindToolSelected -> {
                     touchActiveMode = 1f // GRINDING (研墨)
                     inkStateMachine.onGrindInk(distPx, pressure, dtSec)
                 }
-                poolDist <= 0.96f -> {
+                inUpperPool -> {
                     touchActiveMode = 2f // DIPPING (蘸墨)
                     inkStateMachine.onDipBrush(distPx, pressure, dtSec)
                 }
-                else -> {
-                    touchActiveMode = 3f // WIPING on stone bevel rim (逼墨!)
+                onPoolLipOrRim -> {
+                    touchActiveMode = 3f // WIPING on pool bevel lip (逼墨!)
                     val wipe = inkStateMachine.onWipeOnRim(distPx, pressure, dtSec)
                     pendingRimDeposit = min(1f, pendingRimDeposit + wipe.depositedRimInk * 1.4f + 0.14f)
+                }
+                else -> {
+                    // Lower smooth 砚堂: if brush already carries excess ink, wiping smooths tip; otherwise grinds ink
+                    val load = inkStateMachine.snapshot().currentBrushLoad
+                    if (load.excessInk > 0.12f) {
+                        touchActiveMode = 3f
+                        val wipe = inkStateMachine.onWipeOnRim(distPx, pressure, dtSec)
+                        pendingRimDeposit = min(1f, pendingRimDeposit + wipe.depositedRimInk * 1.4f + 0.14f)
+                    } else {
+                        touchActiveMode = 1f
+                        inkStateMachine.onGrindInk(distPx, pressure, dtSec)
+                    }
                 }
             }
         } else {
@@ -233,11 +260,15 @@ class DynamicVesselView(
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
         viewW = max(1, width)
         viewH = max(1, height)
-        if (!thread.isAlive) {
-            thread.start()
-            glHandler = Handler(thread.looper)
-        }
-        glHandler?.post {
+        // Fresh HandlerThread per attach guarantees crash-free foldable fold/unfold transitions
+        val freshThread = HandlerThread(
+            "MoYan-${mode.name}-${System.nanoTime() and 0xFFFF}",
+            android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE
+        ).apply { start() }
+        thread = freshThread
+        val handler = Handler(freshThread.looper)
+        glHandler = handler
+        handler.post {
             choreographer = Choreographer.getInstance()
             initEgl(surface)
             initGl()
@@ -258,11 +289,15 @@ class DynamicVesselView(
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
         attached = false
-        glHandler?.post {
+        val closingThread = thread
+        val closingHandler = glHandler
+        thread = null
+        glHandler = null
+        closingHandler?.post {
             choreographer?.removeFrameCallback(this)
             destroyGl()
             destroyEgl()
-            thread.quitSafely()
+            closingThread?.quitSafely()
         }
         return true
     }
@@ -363,6 +398,7 @@ class DynamicVesselView(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, stateTex.texId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progRender, "uStateTex"), 0)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(progRender, "uTexelSize"), 1f / SIM_RES, 1f / SIM_RES)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progRender, "uViewAspect"), viewW.toFloat() / max(1, viewH).toFloat())
         GLES30.glUniform3f(GLES30.glGetUniformLocation(progRender, "uInkTintRgb"), tintR, tintG, tintB)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(progRender, "uTouchPos"), touchUvX, touchUvY)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progRender, "uTouchActive"), touchActiveMode)

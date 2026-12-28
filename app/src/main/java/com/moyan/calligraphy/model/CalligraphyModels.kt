@@ -152,6 +152,28 @@ enum class GridStyle(val displayName: String, val shaderCode: Int) {
     SQUARE("方格", 4)
 }
 
+/**
+ * Paper sheet aspect format presets tailored to different devices:
+ * - LANDSCAPE_7_5: OPPO Pad 2 / wide tablets (1960x1400, 6x4 grid)
+ * - SQUARE_DOUFANG: OPPO Find N5 unfolded inner screen (1680x1680, 4x4 grid)
+ * - PORTRAIT_5_7: Regular phones & Find N5 folded cover screen (1400x1960, 4x6 grid)
+ */
+enum class PaperFormat(
+    val displayName: String,
+    val subtitle: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val defaultGridCols: Int,
+    val defaultGridRows: Int
+) {
+    LANDSCAPE_7_5("横幅 7:5", "平板横屏 / 书案横卷", 1960, 1400, 6, 4),
+    SQUARE_DOUFANG("斗方 1:1", "折叠展开 / 方形中堂", 1680, 1680, 4, 4),
+    PORTRAIT_5_7("竖幅 5:7", "手机竖屏 / 经典条幅", 1400, 1960, 4, 6);
+
+    val aspectRatio: Float
+        get() = widthPx.toFloat() / heightPx.toFloat()
+}
+
 enum class DeskMaterial(
     val displayName: String,
     val primaryHex: Long,

@@ -99,15 +99,18 @@ class PaperSurfaceView(
         }
 
         override fun onViewportTransform(delta: ViewportDelta) {
-            val viewW = width.coerceAtLeast(1).toFloat()
-            val viewH = height.coerceAtLeast(1).toFloat()
-            val nextZoom = (currentZoom * delta.scaleFactor).coerceIn(0.85f, 3.6f)
-            // Convert view-space pan delta into paper-UV offset (GL Y inverted vs Android Y)
-            val dxUv = (delta.panDx / viewW) / nextZoom
-            val dyUv = (-delta.panDy / viewH) / nextZoom
+            val viewW = width.coerceAtLeast(1)
+            val viewH = height.coerceAtLeast(1)
+            val (fitX, fitY) = PaperViewportMath.computeAspectFitScale(
+                viewW, viewH, renderer.canvasWidth, renderer.canvasHeight
+            )
+            val nextZoom = (currentZoom * delta.scaleFactor).coerceIn(0.85f, 4.0f)
+            // Convert view-space pan delta into aspect-consistent paper-UV offset
+            val dxUv = ((delta.panDx / viewW.toFloat()) * fitX) / nextZoom
+            val dyUv = ((-delta.panDy / viewH.toFloat()) * fitY) / nextZoom
             currentZoom = nextZoom
-            currentPanX = (currentPanX + dxUv).coerceIn(-0.45f, 0.45f)
-            currentPanY = (currentPanY + dyUv).coerceIn(-0.45f, 0.45f)
+            currentPanX = (currentPanX + dxUv).coerceIn(-0.65f, 0.65f)
+            currentPanY = (currentPanY + dyUv).coerceIn(-0.65f, 0.65f)
             renderer.setViewport(currentZoom, currentPanX, currentPanY)
             strokeCallback?.onCanvasViewportChange(currentZoom, currentPanX, currentPanY)
         }
@@ -118,17 +121,23 @@ class PaperSurfaceView(
     }
 
     private fun mapViewToCanvas(sample: StylusSample): StylusSample {
-        val viewW = width.coerceAtLeast(1).toFloat()
-        val viewH = height.coerceAtLeast(1).toFloat()
-        val screenUvX = sample.x / viewW
-        val screenUvY = 1f - (sample.y / viewH) // GL bottom-up UV
-
-        val paperUvX = (screenUvX - 0.5f) / currentZoom + 0.5f - currentPanX
-        val paperUvY = (screenUvY - 0.5f) / currentZoom + 0.5f - currentPanY
-
-        val canvasX = paperUvX * renderer.canvasWidth
-        val canvasY = (1f - paperUvY) * renderer.canvasHeight
-        val speedScaled = sample.velocityPxPerSec * (renderer.canvasWidth / viewW) / currentZoom
+        val viewW = width.coerceAtLeast(1)
+        val viewH = height.coerceAtLeast(1)
+        val (fitX, _) = PaperViewportMath.computeAspectFitScale(
+            viewW, viewH, renderer.canvasWidth, renderer.canvasHeight
+        )
+        val (canvasX, canvasY) = PaperViewportMath.viewToCanvas(
+            viewX = sample.x,
+            viewY = sample.y,
+            viewWidth = viewW,
+            viewHeight = viewH,
+            canvasWidth = renderer.canvasWidth,
+            canvasHeight = renderer.canvasHeight,
+            zoom = currentZoom,
+            panX = currentPanX,
+            panY = currentPanY
+        )
+        val speedScaled = sample.velocityPxPerSec * (renderer.canvasWidth.toFloat() * fitX / viewW.toFloat()) / currentZoom
 
         return sample.copy(
             x = canvasX,

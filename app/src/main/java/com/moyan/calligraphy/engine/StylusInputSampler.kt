@@ -56,8 +56,10 @@ data class ViewportDelta(
 class StylusInputSampler(
     private val pressureGamma: Float = 0.82f,
     private val palmRejectionCooldownMs: Long = 420L,
-    private val palmTouchMajorThresholdPx: Float = 96f
+    private val palmTouchMajorThresholdDp: Float = 36f
 ) {
+    /** Updated from DisplayMetrics.density so palm threshold & finger speed feel consistent across phones and tablets */
+    var screenDensity: Float = 3f
     interface Listener {
         fun onStrokeBegin(sample: StylusSample)
         fun onStrokeSamples(samples: List<StylusSample>, predicted: StylusSample?)
@@ -277,9 +279,10 @@ class StylusInputSampler(
         if (lastStylusSeenMs > 0L && (nowMs - lastStylusSeenMs) < palmRejectionCooldownMs) {
             return true
         }
-        // Reject broad resting-palm contact patches
+        // Reject broad resting-palm contact patches (density-normalized across phones, foldables, and tablets)
         val major = event.getTouchMajor(idx)
-        if (major > palmTouchMajorThresholdPx) {
+        val palmPx = palmTouchMajorThresholdDp * screenDensity.coerceIn(1.5f, 4.5f)
+        if (major > palmPx) {
             return true
         }
         return false

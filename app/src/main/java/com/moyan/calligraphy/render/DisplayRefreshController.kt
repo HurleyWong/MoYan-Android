@@ -12,7 +12,8 @@ data class DisplayRefreshInfo(
     val maxSupportedHz: Float,
     val widthPx: Int,
     val heightPx: Int,
-    val isHighRefreshLocked: Boolean
+    val isHighRefreshLocked: Boolean,
+    val deviceModel: String = Build.MODEL ?: "Android"
 )
 
 /**
@@ -59,7 +60,8 @@ object DisplayRefreshController {
             maxSupportedHz = bestMode.refreshRate,
             widthPx = bestMode.physicalWidth,
             heightPx = bestMode.physicalHeight,
-            isHighRefreshLocked = bestMode.refreshRate >= 119f
+            isHighRefreshLocked = bestMode.refreshRate >= 119f,
+            deviceModel = Build.MODEL ?: "Android"
         )
     }
 

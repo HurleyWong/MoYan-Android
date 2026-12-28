@@ -7,7 +7,7 @@
 local.properties
 *.apk
 *.aab
-*.apk.sha256
+*.sha256
 *.zip
 *.jks
 *.keystore
