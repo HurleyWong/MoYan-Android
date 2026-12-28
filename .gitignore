@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+*.iml
+.DS_Store
+local.properties
+*.apk
+*.aab
+*.apk.sha256
+*.zip
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
