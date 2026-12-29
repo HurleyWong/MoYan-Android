@@ -95,6 +95,7 @@ class PaperGLRenderer(
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var eglConfig: EGLConfig? = null
+    private var attachedSurface: Surface? = null
 
     private var surfaceWidth = canvasWidth
     private var surfaceHeight = canvasHeight
@@ -171,30 +172,55 @@ class PaperGLRenderer(
     fun attachSurface(surface: Surface, width: Int, height: Int, targetHz: Float = 144f) {
         DisplayRefreshController.applySurfaceFrameRate(surface, targetHz)
         glHandler.post {
+            if (!surface.isValid) return@post
             surfaceWidth = max(1, width)
             surfaceHeight = max(1, height)
             destroyWindowSurface()
+            attachedSurface = surface
             createWindowSurface(surface)
+            if (eglSurface == EGL14.EGL_NO_SURFACE) {
+                attachedSurface = null
+                surfaceReady = false
+                return@post
+            }
             if (progPaperGen == 0) {
                 initGlResources()
             }
             surfaceReady = true
             needsComposite = true
             lastFrameNanos = System.nanoTime()
+            // Immediate first-frame render eliminates black flash during foldable fold/unfold switches
+            drainCommands()
+            renderCompositeToScreen()
+            EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+            needsComposite = false
+            choreographer?.removeFrameCallback(this)
             choreographer?.postFrameCallback(this)
         }
     }
 
-    fun resizeSurface(width: Int, height: Int) {
+    fun resizeSurface(surface: Surface, width: Int, height: Int) {
         glHandler.post {
+            if (attachedSurface != surface || !surfaceReady || eglSurface == EGL14.EGL_NO_SURFACE) return@post
             surfaceWidth = max(1, width)
             surfaceHeight = max(1, height)
             needsComposite = true
+            renderCompositeToScreen()
+            EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+            needsComposite = false
         }
     }
 
-    fun detachSurface() {
+    /**
+     * Ownership-guarded detach: ignores stale SurfaceView#1 destruction if a newer SurfaceView#2
+     * has already attached during foldable fold/unfold layout transitions!
+     */
+    fun detachSurface(surface: Surface) {
         glHandler.post {
+            if (attachedSurface != null && attachedSurface != surface) {
+                return@post
+            }
+            attachedSurface = null
             surfaceReady = false
             choreographer?.removeFrameCallback(this)
             destroyWindowSurface()

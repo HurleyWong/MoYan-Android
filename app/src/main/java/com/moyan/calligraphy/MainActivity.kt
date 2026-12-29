@@ -58,6 +58,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Immediately clear stale foldable posture if device folded down to cover screen (<540dp)
+        if (newConfig.smallestScreenWidthDp < 540) {
+            studioViewModel.updateFoldPosture(com.moyan.calligraphy.ui.FoldPostureInfo(hasFoldingFeature = false))
+        }
         // Re-lock highest refresh rate when switching screens (e.g. Find N5 outer <-> inner display)
         refreshDisplayMode()
     }

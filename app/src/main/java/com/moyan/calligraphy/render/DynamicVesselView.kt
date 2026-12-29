@@ -275,6 +275,12 @@ class DynamicVesselView(
             attached = true
             lastFrameNanos = System.nanoTime()
             activeSimFrames = 180
+            // Render first frame immediately so vessels appear cleanly right after fold/unfold
+            if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                stepSimulation(1f / 60f)
+                renderVessel()
+                EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+            }
             choreographer?.postFrameCallback(this)
         }
     }
@@ -283,7 +289,11 @@ class DynamicVesselView(
         glHandler?.post {
             viewW = max(1, width)
             viewH = max(1, height)
-            activeSimFrames = max(activeSimFrames, 30)
+            activeSimFrames = max(activeSimFrames, 36)
+            if (attached && eglSurface != EGL14.EGL_NO_SURFACE) {
+                renderVessel()
+                EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+            }
         }
     }
 
@@ -297,9 +307,11 @@ class DynamicVesselView(
             choreographer?.removeFrameCallback(this)
             destroyGl()
             destroyEgl()
+            runCatching { surface.release() }
             closingThread?.quitSafely()
-        }
-        return true
+        } ?: runCatching { surface.release() }
+        // Return false because GL thread owns releasing SurfaceTexture cleanly after destroyEgl()
+        return false
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit

@@ -85,7 +85,10 @@ fun BrushRackPanel(
                 inkColor = inkColor,
                 selected = selected,
                 compact = compactRowHeight,
-                onClick = { onSelectBrush(brush) }
+                onClick = { onSelectBrush(brush) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             )
         }
     }
@@ -173,11 +176,13 @@ private fun CompactBrushChip(
         Text(
             text = brush.displayName,
             color = if (selected) MoYanColors.XuanIvory else MoYanColors.WarmParchment.copy(alpha = 0.82f),
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false
         )
         // Mini live-stained brush tip icon
-        Canvas(modifier = Modifier.size(width = 30.dp, height = 14.dp)) {
+        Canvas(modifier = Modifier.size(width = 26.dp, height = 13.dp)) {
             val w = size.width
             val h = size.height
             val cy = h * 0.5f
@@ -229,7 +234,8 @@ private fun BrushRackItem(
     inkColor: InkColorPreset,
     selected: Boolean,
     compact: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val liftShift by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
@@ -241,36 +247,38 @@ private fun BrushRackItem(
     val rowBorder = if (selected) MoYanColors.BrassGold.copy(alpha = 0.75f) else Color.Transparent
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(if (compact) 31.dp else 38.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(9.dp))
             .background(rowBg)
             .border(1.dp, rowBorder, RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(modifier = Modifier.weight(0.34f)) {
+        Column(modifier = Modifier.weight(0.36f)) {
             Text(
                 text = brush.displayName,
                 color = if (selected) MoYanColors.XuanIvory else MoYanColors.WarmParchment.copy(alpha = 0.86f),
                 fontSize = if (compact) 11.sp else 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
             if (!compact) {
                 Text(
                     text = brush.subtitle,
                     color = MoYanColors.MutedText,
-                    fontSize = 9.sp
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
         Box(
             modifier = Modifier
-                .weight(0.66f)
+                .weight(0.64f)
                 .fillMaxSize()
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {

@@ -2,7 +2,7 @@
 
 专为 **OPPO Pad 2（7:5 / 144Hz）**、**OPPO Find N5 折叠屏（外屏 / 展开方屏 / 悬停台面 / 书本分屏）** 以及 **普通直板 Android 手机** 打造的原生毛笔书法应用，还原俯视拟真书桌体验、传统文房闭环流程与经典名家碑帖临摹。
 
-> **当前版本**：`v0.2.0`（`versionCode = 2`） · `Kotlin` + `Jetpack Compose` + `OpenGL ES 3.0 / GLSL ES 3.0` + `Jetpack WindowManager`
+> **当前版本**：`v0.2.1`（`versionCode = 3`） · `Kotlin` + `Jetpack Compose` + `OpenGL ES 3.0 / GLSL ES 3.0` + `Jetpack WindowManager`
 
 ---
 

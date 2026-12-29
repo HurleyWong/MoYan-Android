@@ -57,11 +57,11 @@ class PaperSurfaceView(
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         DisplayRefreshController.applySurfaceFrameRate(holder.surface, targetRefreshHz)
-        renderer.resizeSurface(width, height)
+        renderer.resizeSurface(holder.surface, width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        renderer.detachSurface()
+        renderer.detachSurface(holder.surface)
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {

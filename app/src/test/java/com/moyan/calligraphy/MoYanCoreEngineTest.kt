@@ -64,15 +64,24 @@ class MoYanCoreEngineTest {
         fsm.onInteractionEnd()
         assertEquals(InkPhase.LOADED, fsm.snapshot().phase)
 
-        // 5. WRITING drains ink gradually and triggers higher drySplitFactor on fast low-ink strokes
+        // 5. WRITING: realistic calligraphy longevity — 1 dip writes ~20+ strokes (several characters)
+        // before running dry, gradually increasing dry-brush flying-white (飞白) as ink depletes
         val initialStroke = fsm.onStrokeStep(30f, 28f, 0.7f, 220f, PaperType.RAW_XUAN)
         assertTrue(initialStroke.canMarkPaper)
         assertEquals(InkPhase.WRITING, fsm.snapshot().phase)
         assertTrue(initialStroke.pigmentDensity > 0.35f)
 
+        // Simulate 15 full 260px strokes (~3,900px = ~3 complete Chinese characters): MUST still have ample ink!
+        repeat(15) {
+            val midOut = fsm.onStrokeStep(260f, 44f, 0.72f, 450f, PaperType.RAW_XUAN)
+            assertTrue("Brush should NOT run out of ink after only a few strokes", midOut.canMarkPaper)
+        }
+        assertFalse("Brush should remain loaded after 3 characters", fsm.snapshot().currentBrushLoad.isDry)
+
+        // Continuing through ~40 more heavy fast strokes eventually transitions to flying-white
         var lastOut = initialStroke
         repeat(160) {
-            val step = fsm.onStrokeStep(80f, 38f, 0.8f, 1400f, PaperType.RAW_XUAN)
+            val step = fsm.onStrokeStep(180f, 46f, 0.8f, 1600f, PaperType.RAW_XUAN)
             if (step.canMarkPaper) lastOut = step
         }
         assertTrue(
@@ -204,6 +213,15 @@ class MoYanCoreEngineTest {
         val pad2 = DevicePostureClassifier.classify(widthDp = 1050, heightDp = 750)
         assertEquals(DeskFormFactor.TABLET_WIDE, pad2.formFactor)
         assertEquals(PaperFormat.LANDSCAPE_7_5, pad2.recommendedPaperFormat)
+
+        // 7. Regression guard: stale FoldingFeature on narrow folded cover screen MUST stay PHONE_PORTRAIT
+        val staleCoverFold = DevicePostureClassifier.classify(
+            widthDp = 390,
+            heightDp = 880,
+            posture = FoldPostureInfo(hasFoldingFeature = true, isHalfOpened = true, isHorizontalHinge = true)
+        )
+        assertEquals(DeskFormFactor.PHONE_PORTRAIT, staleCoverFold.formFactor)
+        assertFalse(staleCoverFold.posture.hasFoldingFeature)
     }
 
     @Test

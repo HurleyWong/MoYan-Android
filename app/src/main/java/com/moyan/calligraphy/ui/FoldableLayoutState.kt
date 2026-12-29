@@ -65,18 +65,22 @@ object DevicePostureClassifier {
     ): AdaptiveDeskLayout {
         val safeW = widthDp.coerceAtLeast(1)
         val safeH = heightDp.coerceAtLeast(1)
+        val minDim = minOf(safeW, safeH)
         val aspect = safeW.toFloat() / safeH.toFloat()
+
+        // Guard against stale FoldingFeature frames emitted briefly when folding down to cover screen!
+        val isPhysicallyUnfolded = posture.hasFoldingFeature && minDim >= 540
 
         val formFactor = when {
             // 1. Hardware half-opened foldable postures (OPPO Find N5 FlexForm / Tabletop / Book)
-            posture.hasFoldingFeature && posture.isHalfOpened && posture.isHorizontalHinge -> {
+            isPhysicallyUnfolded && posture.isHalfOpened && posture.isHorizontalHinge -> {
                 DeskFormFactor.FOLDABLE_TABLETOP
             }
-            posture.hasFoldingFeature && posture.isHalfOpened && !posture.isHorizontalHinge -> {
+            isPhysicallyUnfolded && posture.isHalfOpened && !posture.isHorizontalHinge -> {
                 DeskFormFactor.FOLDABLE_BOOK
             }
             // 2. Hardware flat unfolded foldable (OPPO Find N5 inner screen FLAT)
-            posture.hasFoldingFeature && safeW >= 580 && safeH >= 580 -> {
+            isPhysicallyUnfolded -> {
                 DeskFormFactor.FOLDABLE_UNFOLDED
             }
             // 3. Regular phone portrait or Find N5 folded cover screen portrait
@@ -101,7 +105,7 @@ object DevicePostureClassifier {
             formFactor = formFactor,
             widthDp = safeW,
             heightDp = safeH,
-            posture = posture
+            posture = if (isPhysicallyUnfolded) posture else FoldPostureInfo(hasFoldingFeature = false)
         )
     }
 

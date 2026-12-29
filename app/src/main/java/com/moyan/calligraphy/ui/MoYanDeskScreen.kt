@@ -25,10 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SaveAlt
@@ -353,39 +353,73 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                 DeskFormFactor.FOLDABLE_UNFOLDED,
                 DeskFormFactor.TABLET_WIDE -> {
                     val isUnfoldedSquare = adaptiveLayout.formFactor == DeskFormFactor.FOLDABLE_UNFOLDED
-                    val paperWeight = if (isUnfoldedSquare) 0.66f else 0.73f
-                    val trayWeight = 1f - paperWeight
+                    val isUnfoldedUpright = isUnfoldedSquare && adaptiveLayout.heightDp >= adaptiveLayout.widthDp
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(if (isUnfoldedSquare) 10.dp else 12.dp)
-                    ) {
-                        val traySection: @Composable () -> Unit = {
-                            StudioVesselsColumn(
+                    if (isUnfoldedUpright) {
+                        // OPPO Find N5 Unfolded Upright (~750x825dp):
+                        // Wide uncluttered Xuan paper on top + spacious horizontal studio console below (zero squashed sidebars!)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            paperPane(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                            TabletopConsoleRow(
                                 inkState = inkState,
                                 grindToolSelected = deskConfig.grindToolSelected,
+                                viewModel = viewModel,
                                 onInkstoneViewReady = { inkstoneViewRef = it },
                                 onBasinViewReady = { basinViewRef = it },
                                 onToggleGrindTool = viewModel::toggleGrindTool,
                                 onAddInkstoneWater = onAddInkstoneWater,
                                 onRefreshBasinWater = onRefreshBasinWater,
                                 onSelectBrush = viewModel::selectBrush,
-                                viewModel = viewModel,
-                                compactBrushRows = isUnfoldedSquare,
                                 modifier = Modifier
-                                    .weight(trayWeight)
-                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .height(200.dp)
                             )
                         }
+                    } else {
+                        // Landscape unfolded foldable (~825x750dp) & OPPO Pad 2 wide tablet (~1050x750dp)
+                        val paperWeight = if (isUnfoldedSquare) 0.63f else 0.72f
+                        val trayWeight = 1f - paperWeight
 
-                        if (deskConfig.leftHandedDesk) {
-                            traySection()
-                            paperPane(Modifier.weight(paperWeight).fillMaxHeight())
-                        } else {
-                            paperPane(Modifier.weight(paperWeight).fillMaxHeight())
-                            traySection()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(if (isUnfoldedSquare) 10.dp else 12.dp)
+                        ) {
+                            val traySection: @Composable () -> Unit = {
+                                StudioVesselsColumn(
+                                    inkState = inkState,
+                                    grindToolSelected = deskConfig.grindToolSelected,
+                                    onInkstoneViewReady = { inkstoneViewRef = it },
+                                    onBasinViewReady = { basinViewRef = it },
+                                    onToggleGrindTool = viewModel::toggleGrindTool,
+                                    onAddInkstoneWater = onAddInkstoneWater,
+                                    onRefreshBasinWater = onRefreshBasinWater,
+                                    onSelectBrush = viewModel::selectBrush,
+                                    viewModel = viewModel,
+                                    compactBrushRows = isUnfoldedSquare,
+                                    modifier = Modifier
+                                        .weight(trayWeight)
+                                        .fillMaxHeight()
+                                )
+                            }
+
+                            if (deskConfig.leftHandedDesk) {
+                                traySection()
+                                paperPane(Modifier.weight(paperWeight).fillMaxHeight())
+                            } else {
+                                paperPane(Modifier.weight(paperWeight).fillMaxHeight())
+                                traySection()
+                            }
                         }
                     }
                 }
@@ -588,7 +622,7 @@ private fun PaperCanvasContainer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Icon(Icons.Default.MenuBook, contentDescription = null, tint = MoYanColors.BrassGold, modifier = Modifier.size(13.dp))
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = MoYanColors.BrassGold, modifier = Modifier.size(13.dp))
                 Text(
                     text = "临摹：${deskConfig.activeCopybook.title} · ${(deskConfig.copybookOpacity * 100).roundToInt()}%",
                     color = MoYanColors.XuanIvory,
@@ -621,10 +655,10 @@ private fun BottomPhoneStudioDock(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Compact Live Inkstone Card
+        // 1. Compact Live Inkstone Card (shader uViewAspect maintains exact 4:5 Duan rectangle cleanly!)
         Column(
             modifier = Modifier
-                .weight(0.41f)
+                .weight(0.38f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0x55140F0B))
@@ -641,8 +675,8 @@ private fun BottomPhoneStudioDock(
         ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .aspectRatio(0.86f),
+                    .fillMaxWidth()
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
                 InkstoneFluidBox(
@@ -653,12 +687,13 @@ private fun BottomPhoneStudioDock(
                     compactLabels = true
                 )
             }
+            Spacer(Modifier.height(3.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 MiniActionPill(
-                    text = if (grindToolSelected) "研墨中" else "墨条",
+                    text = if (grindToolSelected) "研墨" else "墨条",
                     highlighted = grindToolSelected,
                     onClick = onToggleGrindTool,
                     modifier = Modifier.weight(1f)
@@ -668,15 +703,15 @@ private fun BottomPhoneStudioDock(
                     highlighted = false,
                     accent = MoYanColors.CeladonJade,
                     onClick = onAddInkstoneWater,
-                    modifier = Modifier.weight(0.85f)
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // 2. Compact Live Water Basin Card
+        // 2. Compact Live Water Basin Card (shader uViewAspect maintains exact circle cleanly!)
         Column(
             modifier = Modifier
-                .weight(0.31f)
+                .weight(0.32f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0x55140F0B))
@@ -692,8 +727,8 @@ private fun BottomPhoneStudioDock(
         ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .aspectRatio(1f),
+                    .fillMaxWidth()
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
@@ -705,6 +740,7 @@ private fun BottomPhoneStudioDock(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            Spacer(Modifier.height(3.dp))
             MiniActionPill(
                 text = "换清水",
                 highlighted = false,
@@ -722,7 +758,7 @@ private fun BottomPhoneStudioDock(
             onSelectBrush = onSelectBrush,
             horizontalGrid = false,
             modifier = Modifier
-                .weight(0.28f)
+                .weight(0.30f)
                 .fillMaxHeight()
         )
     }
@@ -820,7 +856,7 @@ private fun CompactLandscapeVesselColumn(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(modifier = Modifier.weight(1f).aspectRatio(0.86f)) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     InkstoneFluidBox(inkState, grindToolSelected, viewModel, onInkstoneViewReady, compactLabels = true)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -840,7 +876,7 @@ private fun CompactLandscapeVesselColumn(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(modifier = Modifier.weight(1f).aspectRatio(1f)) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     AndroidView(
                         factory = { ctx ->
                             DynamicVesselView(ctx, VesselMode.WATER_BASIN, viewModel.inkStateMachine).apply {
@@ -950,8 +986,8 @@ private fun InkstonePanelCard(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(0.86f),
+                    .weight(0.56f)
+                    .fillMaxHeight(),
                 contentAlignment = Alignment.Center
             ) {
                 InkstoneFluidBox(
@@ -965,14 +1001,14 @@ private fun InkstonePanelCard(
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.44f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("端砚", color = MoYanColors.XuanIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("浓 ${(inkState.inkstoneConcentration * 100).roundToInt()}%", color = MoYanColors.BrassGold, fontSize = 11.sp)
-                    Text("池 ${(inkState.inkstonePoolVolume * 100).roundToInt()}%", color = MoYanColors.MutedText, fontSize = 10.sp)
+                    Text("端砚", color = MoYanColors.XuanIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    Text("浓 ${(inkState.inkstoneConcentration * 100).roundToInt()}%", color = MoYanColors.BrassGold, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    Text("池 ${(inkState.inkstonePoolVolume * 100).roundToInt()}%", color = MoYanColors.MutedText, fontSize = 10.sp, maxLines = 1, softWrap = false)
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -989,7 +1025,9 @@ private fun InkstonePanelCard(
                             text = if (grindToolSelected) "研墨中" else "执墨条",
                             color = if (grindToolSelected) MoYanColors.InkBlack else MoYanColors.XuanIvory,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Row(
@@ -1004,7 +1042,7 @@ private fun InkstonePanelCard(
                     ) {
                         Icon(Icons.Default.WaterDrop, contentDescription = null, tint = MoYanColors.CeladonJade, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text("注水", color = MoYanColors.CeladonJade, fontSize = 10.sp)
+                        Text("注水", color = MoYanColors.CeladonJade, fontSize = 10.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1111,8 +1149,8 @@ private fun WaterBasinPanelCard(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(1f),
+                    .weight(0.55f)
+                    .fillMaxHeight(),
                 contentAlignment = Alignment.Center
             ) {
                 AndroidView(
@@ -1127,20 +1165,20 @@ private fun WaterBasinPanelCard(
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.45f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("清水盂", color = MoYanColors.XuanIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("清水盂", color = MoYanColors.XuanIvory, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     val waterLabel = when {
                         inkState.waterTurbidity < 0.16f -> "水清如镜"
                         inkState.waterTurbidity < 0.48f -> "微带淡墨"
                         inkState.waterTurbidity < 0.78f -> "水色渐浊"
                         else -> "墨浑宜换"
                     }
-                    Text(waterLabel, color = MoYanColors.CeladonJade, fontSize = 11.sp)
-                    Text("涮动越快越净", color = MoYanColors.MutedText, fontSize = 9.sp)
+                    Text(waterLabel, color = MoYanColors.CeladonJade, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    Text("快涮更净", color = MoYanColors.MutedText, fontSize = 9.sp, maxLines = 1, softWrap = false)
                 }
 
                 Box(
@@ -1153,7 +1191,7 @@ private fun WaterBasinPanelCard(
                         .padding(vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("换清水", color = MoYanColors.XuanIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("换清水", color = MoYanColors.XuanIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1293,39 +1331,40 @@ private fun TopStudioBar(
                 )
             }
 
-            IconButton(onClick = onUndo, enabled = config.canUndo, modifier = Modifier.size(32.dp)) {
+            val iconBtnSize = if (isNarrowPhone) 28.dp else 32.dp
+            IconButton(onClick = onUndo, enabled = config.canUndo, modifier = Modifier.size(iconBtnSize)) {
                 Icon(
                     Icons.AutoMirrored.Filled.Undo,
                     contentDescription = "撤销",
                     tint = if (config.canUndo) MoYanColors.XuanIvory else MoYanColors.MutedText.copy(alpha = 0.35f),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            IconButton(onClick = onRedo, enabled = config.canRedo, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onRedo, enabled = config.canRedo, modifier = Modifier.size(iconBtnSize)) {
                 Icon(
                     Icons.AutoMirrored.Filled.Redo,
                     contentDescription = "重做",
                     tint = if (config.canRedo) MoYanColors.XuanIvory else MoYanColors.MutedText.copy(alpha = 0.35f),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
             if (isNarrowPhone) {
                 // Phone portrait: quick Copybook + Settings icon + Overflow menu for New/Replay/Export/Update/Device
-                IconButton(onClick = onOpenCopybook, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onOpenCopybook, modifier = Modifier.size(iconBtnSize)) {
                     Icon(
-                        Icons.Default.MenuBook,
+                        Icons.AutoMirrored.Filled.MenuBook,
                         contentDescription = "临摹字帖",
                         tint = if (config.activeCopybook != null) MoYanColors.BrassGold else MoYanColors.WarmParchment,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Tune, contentDescription = "纸砚设置", tint = MoYanColors.WarmParchment, modifier = Modifier.size(19.dp))
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(iconBtnSize)) {
+                    Icon(Icons.Default.Tune, contentDescription = "纸砚设置", tint = MoYanColors.WarmParchment, modifier = Modifier.size(18.dp))
                 }
                 Box {
-                    IconButton(onClick = { overflowExpanded = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = MoYanColors.XuanIvory, modifier = Modifier.size(19.dp))
+                    IconButton(onClick = { overflowExpanded = true }, modifier = Modifier.size(iconBtnSize)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = MoYanColors.XuanIvory, modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(
                         expanded = overflowExpanded,
@@ -1334,7 +1373,7 @@ private fun TopStudioBar(
                     ) {
                         DropdownMenuItem(
                             text = { Text("名家碑帖与诗词临摹", color = MoYanColors.BrassGold) },
-                            leadingIcon = { Icon(Icons.Default.MenuBook, null, tint = MoYanColors.BrassGold) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = MoYanColors.BrassGold) },
                             onClick = { overflowExpanded = false; onOpenCopybook() }
                         )
                         DropdownMenuItem(
@@ -1372,7 +1411,7 @@ private fun TopStudioBar(
             } else {
                 // Unfolded foldable (medium) & wide tablet
                 val compactLabels = isMediumWidth
-                TopBarPillButton("字帖", Icons.Default.MenuBook, compactLabels, onClick = onOpenCopybook)
+                TopBarPillButton("字帖", Icons.AutoMirrored.Filled.MenuBook, compactLabels, onClick = onOpenCopybook)
                 TopBarPillButton("新纸", Icons.Default.AddCircleOutline, compactLabels, onClick = onNewSheet)
                 TopBarPillButton("回放", Icons.Default.PlayCircleOutline, compactLabels, onClick = onReplay)
                 TopBarPillButton("导出", Icons.Default.SaveAlt, compactLabels, onClick = onOpenExport)
@@ -1463,7 +1502,7 @@ private fun InkMiniGauge(label: String, value: Float, fillColor: Color, compact:
         Spacer(Modifier.height(2.dp))
         Box(
             modifier = Modifier
-                .width(if (compact) 22.dp else 32.dp)
+                .width(if (compact) 18.dp else 32.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(Color(0x33FFFFFF))
