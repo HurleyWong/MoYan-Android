@@ -21,6 +21,7 @@ import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.ArtworkDocument
 import com.moyan.calligraphy.model.BrushType
+import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookTemplate
 import com.moyan.calligraphy.model.CopybookTintMode
 import com.moyan.calligraphy.model.DeskMaterial
@@ -61,6 +62,7 @@ data class DeskUiConfig(
     val foldPosture: FoldPostureInfo = FoldPostureInfo(),
     val activeFormFactor: DeskFormFactor = DeskFormFactor.TABLET_WIDE,
     val activeCopybook: CopybookTemplate? = null,
+    val copybookFontStyle: CalligraphyFontStyle = CalligraphyFontStyle.MA_SHAN_ZHENG_KAI,
     val copybookOpacity: Float = 0.30f,
     val copybookTintMode: CopybookTintMode = CopybookTintMode.FAINT_INK,
     val statusToast: String? = null,
@@ -393,7 +395,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     fun applyCopybook(template: CopybookTemplate?, matchRecommendedPreset: Boolean = true) {
         val cur = _deskConfig.value
         if (template == null) {
-            paperRenderer.setCopybook(null, cur.copybookOpacity, cur.copybookTintMode)
+            paperRenderer.setCopybook(null, cur.copybookFontStyle, cur.copybookOpacity, cur.copybookTintMode)
             _deskConfig.value = cur.copy(activeCopybook = null)
             showToast("已收起临摹字帖")
             return
@@ -409,23 +411,33 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
             selectGrid(template.recommendedGrid, template.gridCols, template.gridRows)
         }
 
-        val updated = _deskConfig.value.copy(activeCopybook = template)
+        val targetFont = template.defaultFontStyle
+        val updated = _deskConfig.value.copy(
+            activeCopybook = template,
+            copybookFontStyle = targetFont
+        )
         _deskConfig.value = updated
-        paperRenderer.setCopybook(template, updated.copybookOpacity, updated.copybookTintMode)
-        showToast("已铺设临摹字帖：${template.title}")
+        paperRenderer.setCopybook(template, targetFont, updated.copybookOpacity, updated.copybookTintMode)
+        showToast("已铺设书法临摹：${template.title}（${targetFont.shortName}）")
+    }
+
+    fun setCopybookFontStyle(fontStyle: CalligraphyFontStyle) {
+        val cur = _deskConfig.value.copy(copybookFontStyle = fontStyle)
+        _deskConfig.value = cur
+        paperRenderer.setCopybook(cur.activeCopybook, fontStyle, cur.copybookOpacity, cur.copybookTintMode)
     }
 
     fun setCopybookOpacity(opacity: Float) {
         val clamped = opacity.coerceIn(0.08f, 0.82f)
         val cur = _deskConfig.value.copy(copybookOpacity = clamped)
         _deskConfig.value = cur
-        paperRenderer.setCopybook(cur.activeCopybook, clamped, cur.copybookTintMode)
+        paperRenderer.setCopybook(cur.activeCopybook, cur.copybookFontStyle, clamped, cur.copybookTintMode)
     }
 
     fun setCopybookTintMode(mode: CopybookTintMode) {
         val cur = _deskConfig.value.copy(copybookTintMode = mode)
         _deskConfig.value = cur
-        paperRenderer.setCopybook(cur.activeCopybook, cur.copybookOpacity, mode)
+        paperRenderer.setCopybook(cur.activeCopybook, cur.copybookFontStyle, cur.copybookOpacity, mode)
     }
 
     // --- In-App GitHub Updater ---

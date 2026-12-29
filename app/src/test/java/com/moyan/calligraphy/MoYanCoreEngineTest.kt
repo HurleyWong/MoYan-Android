@@ -10,6 +10,7 @@ import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.ArtworkDocument
 import com.moyan.calligraphy.model.BrushType
+import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookCategory
 import com.moyan.calligraphy.model.CopybookLibrary
 import com.moyan.calligraphy.model.GridStyle
@@ -282,7 +283,10 @@ class MoYanCoreEngineTest {
         assertTrue(CopybookLibrary.allTemplates.any { it.category == CopybookCategory.POETRY })
         CopybookLibrary.allTemplates.forEach { t ->
             assertTrue("Template ${t.id} must contain text lines", t.lines.isNotEmpty())
+            assertTrue("Template ${t.id} must have bundled brush font asset path", t.defaultFontStyle.assetPath.endsWith(".ttf"))
             assertEquals(t, CopybookLibrary.findById(t.id))
         }
+        // Ensure all 3 genuine brush calligraphy fonts are mapped cleanly
+        assertEquals(3, CalligraphyFontStyle.entries.size)
     }
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +69,7 @@ import com.moyan.calligraphy.data.UpdateStatus
 import com.moyan.calligraphy.data.UpdateUiState
 import com.moyan.calligraphy.engine.ReplayUiState
 import com.moyan.calligraphy.model.ArtworkDocument
+import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookCategory
 import com.moyan.calligraphy.model.CopybookLibrary
 import com.moyan.calligraphy.model.CopybookTemplate
@@ -77,6 +79,7 @@ import com.moyan.calligraphy.model.GridStyle
 import com.moyan.calligraphy.model.InkColorPreset
 import com.moyan.calligraphy.model.PaperFormat
 import com.moyan.calligraphy.model.PaperType
+import com.moyan.calligraphy.render.CopybookRasterizer
 import com.moyan.calligraphy.render.DisplayRefreshController
 import com.moyan.calligraphy.ui.DeskUiConfig
 import com.moyan.calligraphy.ui.theme.MoYanColors
@@ -602,18 +605,28 @@ fun OppoTuningDialog(
 @Composable
 fun CopybookPickerDialog(
     activeCopybook: CopybookTemplate?,
+    activeFontStyle: CalligraphyFontStyle,
     copybookOpacity: Float,
     copybookTintMode: CopybookTintMode,
     onSelectTemplate: (CopybookTemplate?, matchRecommendedPreset: Boolean) -> Unit,
+    onFontStyleChange: (CalligraphyFontStyle) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onTintModeChange: (CopybookTintMode) -> Unit,
     onPlayDemoYong: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(CopybookCategory.ALL) }
     var matchRecommended by remember { mutableStateOf(true) }
     val widthFrac = adaptiveDialogWidthFraction()
     val maxHeight = adaptiveDialogMaxHeightDp().dp
+
+    // Genuine bundled Chinese brush calligraphy FontFamilies for live card preview
+    val fontFamilies = remember {
+        CalligraphyFontStyle.entries.associateWith { style ->
+            FontFamily(CopybookRasterizer.getTypeface(context, style))
+        }
+    }
 
     val filtered = remember(selectedCategory) {
         if (selectedCategory == CopybookCategory.ALL) CopybookLibrary.allTemplates
@@ -713,6 +726,21 @@ fun CopybookPickerDialog(
                                 )
                             }
                         }
+                        // Allow overriding the bundled brush calligraphy font style on the fly
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CalligraphyFontStyle.entries.forEach { style ->
+                                SelectChip(
+                                    title = style.shortName,
+                                    subtitle = null,
+                                    selected = style == activeFontStyle,
+                                    swatch = null,
+                                    onClick = { onFontStyleChange(style) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -798,8 +826,9 @@ fun CopybookPickerDialog(
                             Text(
                                 text = item.lines.joinToString("  "),
                                 color = MoYanColors.WarmParchment,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontFamily = fontFamilies[item.defaultFontStyle],
+                                fontSize = 20.sp,
+                                lineHeight = 28.sp
                             )
                             Text(
                                 text = "${item.tipNote}（推荐：${item.recommendedPaper.displayName} · ${item.recommendedFormat.displayName}）",

@@ -74,8 +74,10 @@ class DynamicVesselView(
     @Volatile private var pendingPlumeInject = 0f
     @Volatile private var flushPulse = 0f
 
-    // Force-grind mode lets users rub anywhere on inkstone with the inkstick, or naturally on upper 砚堂
+    // Force-grind mode lets users rub anywhere on inkstone with the inkstick, or naturally on lower 砚堂
     @Volatile var grindToolSelected: Boolean = false
+    /** Live touch tracking callback for the 3D sculpted Huizhou inkstick overlay */
+    var onVesselTouchChanged: ((uvX: Float, uvY: Float, active: Boolean) -> Unit)? = null
 
     private var lastTouchX = 0f
     private var lastTouchY = 0f
@@ -156,6 +158,7 @@ class DynamicVesselView(
                 touchVelY = 0f
                 touchPressure = rawPress
                 classifyAndApplyInteraction(uvX, uvY, 6f, 120f, rawPress, 0.016f)
+                onVesselTouchChanged?.invoke(uvX, uvY, touchActiveMode == 1f)
                 activeSimFrames = 360
                 return true
             }
@@ -174,6 +177,7 @@ class DynamicVesselView(
                 touchPressure = rawPress
 
                 classifyAndApplyInteraction(uvX, uvY, distPx, speedPx, rawPress, dtSec)
+                onVesselTouchChanged?.invoke(uvX, uvY, touchActiveMode == 1f)
 
                 // Subtle tactile feedback on OPPO Pad 2 linear motor during grinding & rim wiping
                 hapticAccumPx += distPx
@@ -195,6 +199,7 @@ class DynamicVesselView(
                 touchVelX = 0f
                 touchVelY = 0f
                 lastTouchMs = 0L
+                onVesselTouchChanged?.invoke(uvX, uvY, false)
                 inkStateMachine.onInteractionEnd()
                 activeSimFrames = 260
                 return true

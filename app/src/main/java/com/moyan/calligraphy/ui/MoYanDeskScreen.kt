@@ -57,7 +57,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,15 +77,15 @@ import com.moyan.calligraphy.ui.components.BrushRackPanel
 import com.moyan.calligraphy.ui.components.CompactBrushDock
 import com.moyan.calligraphy.ui.components.CopybookPickerDialog
 import com.moyan.calligraphy.ui.components.ExportAndGalleryDialog
+import com.moyan.calligraphy.ui.components.InkstickTogglePill
 import com.moyan.calligraphy.ui.components.OppoTuningDialog
 import com.moyan.calligraphy.ui.components.ReplayControlBar
+import com.moyan.calligraphy.ui.components.SculptedInkstickOverlay
 import com.moyan.calligraphy.ui.components.StudioSettingsDialog
 import com.moyan.calligraphy.ui.theme.MoYanColors
 import kotlinx.coroutines.delay
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * Adaptive top-down ceremonial calligraphy desk (墨研 MoYan) supporting:
@@ -492,11 +491,13 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
         if (showCopybookDialog) {
             CopybookPickerDialog(
                 activeCopybook = deskConfig.activeCopybook,
+                activeFontStyle = deskConfig.copybookFontStyle,
                 copybookOpacity = deskConfig.copybookOpacity,
                 copybookTintMode = deskConfig.copybookTintMode,
                 onSelectTemplate = { template, matchPreset ->
                     viewModel.applyCopybook(template, matchPreset)
                 },
+                onFontStyleChange = viewModel::setCopybookFontStyle,
                 onOpacityChange = viewModel::setCopybookOpacity,
                 onTintModeChange = viewModel::setCopybookTintMode,
                 onPlayDemoYong = viewModel::replayCurrentOrDemo,
@@ -692,18 +693,18 @@ private fun BottomPhoneStudioDock(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                MiniActionPill(
-                    text = if (grindToolSelected) "研墨" else "墨条",
-                    highlighted = grindToolSelected,
+                InkstickTogglePill(
+                    selected = grindToolSelected,
+                    compact = true,
                     onClick = onToggleGrindTool,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1.1f)
                 )
                 MiniActionPill(
                     text = "注水",
                     highlighted = false,
                     accent = MoYanColors.CeladonJade,
                     onClick = onAddInkstoneWater,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.9f)
                 )
             }
         }
@@ -1012,24 +1013,12 @@ private fun InkstonePanelCard(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (grindToolSelected) MoYanColors.BrassGold else Color(0x33FFFFFF))
-                            .clickable(onClick = onToggleGrindTool)
-                            .padding(vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (grindToolSelected) "研墨中" else "执墨条",
-                            color = if (grindToolSelected) MoYanColors.InkBlack else MoYanColors.XuanIvory,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    InkstickTogglePill(
+                        selected = grindToolSelected,
+                        compact = false,
+                        onClick = onToggleGrindTool,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1058,16 +1047,30 @@ private fun InkstoneFluidBox(
     onReady: (DynamicVesselView) -> Unit,
     compactLabels: Boolean
 ) {
+    var liveTouchX by remember { mutableStateOf(0.50f) }
+    var liveTouchY by remember { mutableStateOf(0.32f) }
+    var hasLiveGrindTouch by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { ctx ->
                 DynamicVesselView(ctx, VesselMode.INKSTONE, viewModel.inkStateMachine).apply {
                     this.grindToolSelected = grindToolSelected
+                    this.onVesselTouchChanged = { u, v, active ->
+                        liveTouchX = u
+                        liveTouchY = v
+                        hasLiveGrindTouch = active
+                    }
                     onReady(this)
                 }
             },
             update = { view ->
                 view.grindToolSelected = grindToolSelected
+                view.onVesselTouchChanged = { u, v, active ->
+                    liveTouchX = u
+                    liveTouchY = v
+                    hasLiveGrindTouch = active
+                }
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -1080,33 +1083,14 @@ private fun InkstoneFluidBox(
                 .padding(top = if (compactLabels) 9.dp else 15.dp)
         )
         if (grindToolSelected || inkState.phase == InkPhase.GRINDING) {
-            val theta = (inkState.grindTravelAccum * 0.018f).toDouble()
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val stickW = size.width * 0.17f
-                val stickH = size.height * 0.24f
-                // Orbit smoothly across the lower smooth carved 砚堂 (grinding flat)
-                val cx = size.width * 0.50f + cos(theta).toFloat() * size.width * 0.14f
-                val cy = size.height * 0.68f + sin(theta * 1.5).toFloat() * size.height * 0.06f
-                drawRoundRect(
-                    color = Color(0x66000000),
-                    topLeft = Offset(cx - stickW * 0.45f, cy - stickH * 0.45f),
-                    size = Size(stickW * 1.1f, stickH * 1.05f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-                drawRoundRect(
-                    brush = Brush.linearGradient(colors = listOf(Color(0xFF282625), Color(0xFF100F0F))),
-                    topLeft = Offset(cx - stickW * 0.5f, cy - stickH * 0.5f),
-                    size = Size(stickW, stickH),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-                drawRoundRect(
-                    color = MoYanColors.BrassGold.copy(alpha = 0.72f),
-                    topLeft = Offset(cx - stickW * 0.34f, cy - stickH * 0.36f),
-                    size = Size(stickW * 0.68f, stickH * 0.72f),
-                    cornerRadius = CornerRadius(2f, 2f),
-                    style = Stroke(width = 1.2f)
-                )
-            }
+            SculptedInkstickOverlay(
+                grindTravelAccum = inkState.grindTravelAccum,
+                isActivelyGrinding = inkState.phase == InkPhase.GRINDING || hasLiveGrindTouch,
+                touchUvX = liveTouchX,
+                touchUvY = liveTouchY,
+                hasLiveTouch = hasLiveGrindTouch,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Text(
             text = if (grindToolSelected) "砚堂·研墨" else "砚堂·研/逼",

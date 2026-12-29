@@ -16,6 +16,7 @@ import android.view.Surface
 import com.moyan.calligraphy.R
 import com.moyan.calligraphy.engine.BrushFootprint
 import com.moyan.calligraphy.engine.BrushMeshBuilder
+import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookTemplate
 import com.moyan.calligraphy.model.CopybookTintMode
 import com.moyan.calligraphy.model.DeskMaterial
@@ -75,6 +76,7 @@ class PaperGLRenderer(
         data class UpdateViewport(val zoom: Float, val panX: Float, val panY: Float) : Command()
         data class UpdateCopybook(
             val template: CopybookTemplate?,
+            val fontStyle: CalligraphyFontStyle,
             val opacity: Float,
             val tintMode: CopybookTintMode
         ) : Command()
@@ -120,6 +122,7 @@ class PaperGLRenderer(
     private var wetFboB: GlUtils.FboTarget? = null
     private var copybookTexId: Int = 0
     private var activeCopybook: CopybookTemplate? = null
+    private var activeCopybookFont: CalligraphyFontStyle = CalligraphyFontStyle.MA_SHAN_ZHENG_KAI
     private var copybookOpacity: Float = 0.28f
     private var copybookTint: CopybookTintMode = CopybookTintMode.FAINT_INK
 
@@ -291,8 +294,13 @@ class PaperGLRenderer(
         commands.add(Command.FastBakeWetToFixed(iterations))
     }
 
-    fun setCopybook(template: CopybookTemplate?, opacity: Float, tintMode: CopybookTintMode) {
-        commands.add(Command.UpdateCopybook(template, opacity, tintMode))
+    fun setCopybook(
+        template: CopybookTemplate?,
+        fontStyle: CalligraphyFontStyle,
+        opacity: Float,
+        tintMode: CopybookTintMode
+    ) {
+        commands.add(Command.UpdateCopybook(template, fontStyle, opacity, tintMode))
     }
 
     fun exportBitmap(
@@ -401,18 +409,20 @@ class PaperGLRenderer(
                         predictedTailArray = FloatArray(0)
                         wetActiveFrames = 0
                         recreateCanvasFbos()
-                        activeCopybook?.let { uploadCopybookTexture(it) }
+                        activeCopybook?.let { uploadCopybookTexture(it, activeCopybookFont) }
                         needsComposite = true
                     }
                 }
                 is Command.UpdateCopybook -> {
-                    val templateChanged = activeCopybook?.id != cmd.template?.id
+                    val needsReupload = activeCopybook?.id != cmd.template?.id ||
+                        activeCopybookFont != cmd.fontStyle
                     activeCopybook = cmd.template
+                    activeCopybookFont = cmd.fontStyle
                     copybookOpacity = cmd.opacity.coerceIn(0.05f, 0.85f)
                     copybookTint = cmd.tintMode
-                    if (templateChanged) {
+                    if (needsReupload) {
                         if (cmd.template != null) {
-                            uploadCopybookTexture(cmd.template)
+                            uploadCopybookTexture(cmd.template, cmd.fontStyle)
                         } else {
                             clearCopybookTexture()
                         }
@@ -887,9 +897,9 @@ class PaperGLRenderer(
         empty.recycle()
     }
 
-    private fun uploadCopybookTexture(template: CopybookTemplate) {
+    private fun uploadCopybookTexture(template: CopybookTemplate, fontStyle: CalligraphyFontStyle) {
         if (copybookTexId == 0) initCopybookTexture()
-        val bmp = CopybookRasterizer.renderTemplateMask(template, canvasWidth, canvasHeight)
+        val bmp = CopybookRasterizer.renderTemplateMask(context, template, fontStyle, canvasWidth, canvasHeight)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copybookTexId)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
         bmp.recycle()
