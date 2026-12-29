@@ -204,13 +204,13 @@ class InkStateMachine(
                 updatedLoad = load
                 return@commit cur
             }
-            val dwellFactor = (dtSec * 3.2f + distancePx / 120f + 0.14f).coerceIn(0.14f, 0.55f)
+            val dwellFactor = (dtSec * 2.8f + distancePx / 135f + 0.10f).coerceIn(0.10f, 0.50f)
             val pressFactor = 0.72f + 0.55f * pressure.coerceIn(0.1f, 1f)
             val absorbSpeed = (dwellFactor * pressFactor) / (0.75f + 0.25f * brush.inkCapacity)
 
-            val nextTip = (load.tipInk + (1f - load.tipInk) * min(0.92f, absorbSpeed * 2.6f))
+            val nextTip = (load.tipInk + (1f - load.tipInk) * min(0.88f, absorbSpeed * 2.2f))
                 .coerceIn(0f, 1f)
-            val nextBelly = (load.bellyInk + (1f - load.bellyInk) * min(0.88f, absorbSpeed * 2.0f))
+            val nextBelly = (load.bellyInk + (1f - load.bellyInk) * min(0.82f, absorbSpeed * 1.65f))
                 .coerceIn(0f, 1f)
             // Once tip & belly are saturated, gentle surface excess accumulates (triggers 涨墨 unless wiped)
             val excessGain = if (nextTip > 0.74f) absorbSpeed * 0.65f else absorbSpeed * 0.12f
@@ -336,9 +336,11 @@ class InkStateMachine(
             }
 
             // Realistic calligraphy ink budget:
-            // One proper dip writes ~5-8 full Chinese characters (~20-35 strokes) before running dry,
-            // progressing smoothly from lush wet ink -> balanced dark -> natural dry-brush 飞白.
-            val sweptAreaNorm = (distancePx * max(4f, strokeWidthPx)) / (215_000f * brush.inkCapacity)
+            // One full dip writes ~2.5-3.5 Chinese characters (~13-18 strokes on raw Xuan,
+            // ~3.5-5 characters on semi/sized Xuan), progressing naturally from lush wet ink
+            // -> balanced dark -> expressive dry-brush 飞白 -> DRY.
+            val effectiveWidthPx = 12f + max(4f, strokeWidthPx) * 0.75f
+            val sweptAreaNorm = (distancePx * effectiveWidthPx) / (76_000f * brush.inkCapacity)
             val consumption = sweptAreaNorm * paper.absorbency * (0.68f + 0.48f * pressure)
 
             // Speed reduces transfer time per millimeter -> encourages crisp 飞白 when ink gets low
@@ -353,7 +355,7 @@ class InkStateMachine(
                 (0.55f + 0.55f * pressure) * (1f - 0.25f * min(1f, speedNorm)))
                 .coerceIn(0.02f, 1.35f)
 
-            // Flying-white (飞白) stays subtle while well-inked, then blooms naturally once tipInk < 0.50
+            // Flying-white (飞白) stays subtle while well-inked, then blooms naturally once tipInk < 0.55
             val lowInkDrive = ((0.58f - (load.tipInk + load.excessInk * 0.6f)) / 0.58f).coerceIn(0f, 1f)
             val fastSweepBonus = if (load.tipInk < 0.72f) speedNorm * (0.14f + 0.52f * lowInkDrive) else speedNorm * 0.05f
             val drySplitFactor = (
@@ -362,18 +364,18 @@ class InkStateMachine(
                     (1f - load.waterLoad) * 0.20f
                 ).coerceIn(0f, 1f)
 
-            // Drain excess first, then tipInk, while belly smoothly wicks ink down into the tip!
-            val excessUsed = min(load.excessInk, consumption * 1.9f)
-            val remainder = (consumption - excessUsed * 0.55f).coerceAtLeast(0f)
-            val tipAfterDrain = (load.tipInk - remainder * 0.92f).coerceAtLeast(0f)
+            // Mass-conserving drain: excess ink first, then tipInk, while belly wicks 1:1 into tip
+            val excessUsed = min(load.excessInk, consumption * 1.85f)
+            val remainder = (consumption - excessUsed * 0.50f).coerceAtLeast(0f)
+            val tipAfterDrain = (load.tipInk - remainder * 0.90f).coerceAtLeast(0f)
             val capillaryWick = min(
                 load.bellyInk,
-                max(0f, (load.bellyInk - tipAfterDrain)) * (0.22f + 0.24f * load.waterLoad) *
+                max(0f, (load.bellyInk - tipAfterDrain)) * (0.20f + 0.22f * load.waterLoad) *
                     min(1f, distancePx / 24f + 0.12f)
             )
             val nextTip = (tipAfterDrain + capillaryWick).coerceIn(0f, 1f)
-            val nextBelly = (load.bellyInk - capillaryWick * 0.85f - remainder * 0.18f).coerceIn(0f, 1f)
-            val nextWater = (load.waterLoad - remainder * 0.42f - excessUsed * 0.25f).coerceIn(0.08f, 1f)
+            val nextBelly = (load.bellyInk - capillaryWick - remainder * 0.12f).coerceIn(0f, 1f)
+            val nextWater = (load.waterLoad - remainder * 0.45f - excessUsed * 0.25f).coerceIn(0.08f, 1f)
 
             val updatedLoad = load.copy(
                 tipInk = nextTip,

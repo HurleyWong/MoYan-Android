@@ -65,29 +65,39 @@ class MoYanCoreEngineTest {
         fsm.onInteractionEnd()
         assertEquals(InkPhase.LOADED, fsm.snapshot().phase)
 
-        // 5. WRITING: realistic calligraphy longevity — 1 dip writes ~20+ strokes (several characters)
-        // before running dry, gradually increasing dry-brush flying-white (飞白) as ink depletes
+        // 5. WRITING: realistic calligraphy longevity — 1 full dip writes ~2-3.5 characters
+        // (~12-18 normal strokes on raw Xuan) before running dry, neither starving after 1 stroke
+        // nor lasting endlessly without dry-brush flying-white (飞白)
         val initialStroke = fsm.onStrokeStep(30f, 28f, 0.7f, 220f, PaperType.RAW_XUAN)
         assertTrue(initialStroke.canMarkPaper)
         assertEquals(InkPhase.WRITING, fsm.snapshot().phase)
         assertTrue(initialStroke.pigmentDensity > 0.35f)
 
-        // Simulate 15 full 260px strokes (~3,900px = ~3 complete Chinese characters): MUST still have ample ink!
-        repeat(15) {
-            val midOut = fsm.onStrokeStep(260f, 44f, 0.72f, 450f, PaperType.RAW_XUAN)
-            assertTrue("Brush should NOT run out of ink after only a few strokes", midOut.canMarkPaper)
+        // Simulate 10 normal 180px strokes (~1,800px = ~2 full grid characters): MUST still have ink!
+        repeat(10) {
+            val midOut = fsm.onStrokeStep(180f, 42f, 0.60f, 450f, PaperType.RAW_XUAN)
+            assertTrue("Brush should NOT run out of ink after only 1-2 characters", midOut.canMarkPaper)
         }
-        assertFalse("Brush should remain loaded after 3 characters", fsm.snapshot().currentBrushLoad.isDry)
+        assertFalse("Brush should remain loaded after ~2 characters", fsm.snapshot().currentBrushLoad.isDry)
 
-        // Continuing through ~40 more heavy fast strokes eventually transitions to flying-white
+        // Continuing another ~14 strokes (~4,300px total) MUST naturally build 飞白 and genuinely run dry
         var lastOut = initialStroke
-        repeat(160) {
-            val step = fsm.onStrokeStep(180f, 46f, 0.8f, 1600f, PaperType.RAW_XUAN)
-            if (step.canMarkPaper) lastOut = step
+        var ranDryStep = -1
+        for (i in 1..20) {
+            val step = fsm.onStrokeStep(180f, 44f, 0.68f, 1400f, PaperType.RAW_XUAN)
+            if (step.canMarkPaper) {
+                lastOut = step
+            } else if (ranDryStep == -1) {
+                ranDryStep = i
+            }
         }
         assertTrue(
-            "Fast depleting strokes should increase dry-brush flying-white split",
+            "Depleting strokes should increase dry-brush flying-white split",
             lastOut.drySplitFactor > initialStroke.drySplitFactor
+        )
+        assertTrue(
+            "One dip should realistically run dry within ~3-4 characters instead of lasting forever",
+            ranDryStep in 1..18 && fsm.snapshot().currentBrushLoad.isDry
         )
 
         // 6. RINSING (洗笔) washes remaining pigment into water basin and raises turbidity

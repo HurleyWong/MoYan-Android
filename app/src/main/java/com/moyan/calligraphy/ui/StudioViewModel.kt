@@ -144,6 +144,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
         val shouldAutoAdoptFormat = !hasUserCustomizedPaperFormat &&
             committedStrokes.isEmpty() &&
             !replayState.value.isReplaying &&
+            !replayState.value.demoFinishedOnCanvas &&
             prev.paperFormat != layout.recommendedPaperFormat
 
         if (shouldAutoAdoptFormat) {
@@ -164,8 +165,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     // --- PaperSurfaceView.StrokeCallback ---
 
     override fun onCanvasStrokeBegin(sample: StylusSample) {
-        if (replayState.value.isReplaying) {
-            replayController.stopReplay()
+        val rState = replayState.value
+        if (rState.isReplaying || rState.demoFinishedOnCanvas) {
+            stopReplay(showFeedbackToast = false)
         }
         val studio = inkStateMachine.snapshot()
         val paper = _deskConfig.value.paperType
@@ -352,6 +354,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun undo() {
+        val rState = replayState.value
+        if (rState.isDemoMode || rState.demoFinishedOnCanvas) {
+            stopReplay()
+            return
+        }
         if (committedStrokes.isEmpty()) return
         replayController.stopReplay()
         val removed = committedStrokes.removeAt(committedStrokes.lastIndex)
@@ -370,20 +377,57 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun replayCurrentOrDemo() {
-        val list = if (committedStrokes.isNotEmpty()) {
-            committedStrokes.toList()
-        } else {
-            val demo = StrokeReplayController.buildDemoYongStrokes(
-                paperRenderer.canvasWidth,
-                paperRenderer.canvasHeight
+        if (committedStrokes.isNotEmpty()) {
+            replayController.startReplay(
+                strokes = committedStrokes.toList(),
+                paper = _deskConfig.value.paperType,
+                isDemoMode = false
             )
-            committedStrokes.clear()
-            committedStrokes.addAll(demo)
-            syncHistoryFlags()
-            showToast("正在示范回放《永》字八法")
-            demo
+        } else {
+            playDemoYong()
         }
-        replayController.startReplay(list, _deskConfig.value.paperType)
+    }
+
+    /**
+     * Plays the 《永》字八法 demonstration strictly as a non-destructive preview overlay
+     * without polluting [committedStrokes]; stopping or dismissing restores the paper cleanly.
+     */
+    fun playDemoYong() {
+        val demo = StrokeReplayController.buildDemoYongStrokes(
+            paperRenderer.canvasWidth,
+            paperRenderer.canvasHeight
+        )
+        showToast("正在示范回放《永》字八法（点击结束可随时清除）")
+        replayController.startReplay(
+            strokes = demo,
+            paper = _deskConfig.value.paperType,
+            isDemoMode = true
+        )
+    }
+
+    /**
+     * Ends active replay or clears a finished demo "永" from the paper,
+     * restoring either a blank sheet or the user's original committed strokes.
+     */
+    fun stopReplay(showFeedbackToast: Boolean = true) {
+        val rState = replayState.value
+        val wasDemo = rState.isDemoMode || rState.demoFinishedOnCanvas
+        val wasActive = rState.isReplaying || rState.demoFinishedOnCanvas
+        replayController.stopReplay()
+        if (!wasActive) return
+
+        if (committedStrokes.isEmpty()) {
+            paperRenderer.clearPaper()
+            if (showFeedbackToast && wasDemo) {
+                showToast("已结束示范并清除《永》字")
+            }
+        } else {
+            replayController.rasterizeImmediately(committedStrokes.toList(), _deskConfig.value.paperType)
+            if (showFeedbackToast && wasDemo) {
+                showToast("已结束示范并恢复原习作")
+            }
+        }
+        syncHistoryFlags()
     }
 
     fun exportPng(

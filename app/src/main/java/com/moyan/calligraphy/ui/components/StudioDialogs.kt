@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -915,8 +916,9 @@ fun ReplayControlBar(
             )
         }
         Column(modifier = Modifier.width(if (isCompact) 90.dp else 140.dp)) {
+            val titlePrefix = if (state.isDemoMode) "永字示范" else "笔画回放"
             Text(
-                text = "笔画回放 ${state.currentStrokeIndex}/${state.totalStrokes}",
+                text = "$titlePrefix ${state.currentStrokeIndex}/${state.totalStrokes}",
                 color = t.ink,
                 fontSize = 10.5.sp,
                 fontWeight = OpenMedium,
@@ -946,8 +948,81 @@ fun ReplayControlBar(
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
-        IconButton(onClick = onStop, modifier = Modifier.size(30.dp)) {
-            Icon(Icons.Rounded.Stop, contentDescription = "结束回放", tint = t.danger)
+        Row(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(t.dangerSoft)
+                .border(0.8.dp, t.danger.copy(alpha = 0.28f), PillShape)
+                .clickable(onClick = onStop)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                Icons.Rounded.Stop,
+                contentDescription = if (state.isDemoMode) "结束并清除示范" else "结束回放",
+                tint = t.danger,
+                modifier = Modifier.size(14.dp)
+            )
+            if (!isCompact) {
+                Text(
+                    text = if (state.isDemoMode) "结束清除" else "结束",
+                    color = t.danger,
+                    fontSize = 10.5.sp,
+                    fontWeight = OpenSemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun DemoCompletedBar(
+    onReplay: () -> Unit,
+    onClearDemo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val t = Open
+    Row(
+        modifier = modifier
+            .shadow(3.dp, PillShape, ambientColor = Color.Black.copy(0.08f))
+            .clip(PillShape)
+            .background(t.canvas)
+            .border(1.dp, t.borderStrong, PillShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "《永》字示范已播完",
+            color = t.ink,
+            fontSize = 11.5.sp,
+            fontWeight = OpenMedium
+        )
+        Row(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(t.surface)
+                .border(0.8.dp, t.border, PillShape)
+                .clickable(onClick = onReplay)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(Icons.Rounded.Replay, contentDescription = "重播", tint = t.ink, modifier = Modifier.size(13.dp))
+            Text("重播", color = t.ink, fontSize = 11.sp, fontWeight = OpenMedium)
+        }
+        Row(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(t.danger)
+                .clickable(onClick = onClearDemo)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(Icons.Rounded.DeleteOutline, contentDescription = "清除永字", tint = Color.White, modifier = Modifier.size(13.dp))
+            Text("清除永字", color = Color.White, fontSize = 11.sp, fontWeight = OpenSemiBold)
         }
     }
 }

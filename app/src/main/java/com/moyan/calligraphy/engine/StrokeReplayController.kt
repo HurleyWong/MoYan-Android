@@ -23,6 +23,8 @@ import kotlin.math.sin
 data class ReplayUiState(
     val isReplaying: Boolean = false,
     val isPaused: Boolean = false,
+    val isDemoMode: Boolean = false,
+    val demoFinishedOnCanvas: Boolean = false,
     val speedMultiplier: Float = 2f,
     val progress: Float = 0f,
     val currentStrokeIndex: Int = 0,
@@ -44,13 +46,19 @@ class StrokeReplayController(
     @Volatile private var paused = false
     @Volatile private var speed = 2f
 
-    fun startReplay(strokes: List<StrokeRecord>, paper: PaperType) {
+    fun startReplay(
+        strokes: List<StrokeRecord>,
+        paper: PaperType,
+        isDemoMode: Boolean = false
+    ) {
         if (strokes.isEmpty()) return
         stopReplay()
         paused = false
         _replayState.value = ReplayUiState(
             isReplaying = true,
             isPaused = false,
+            isDemoMode = isDemoMode,
+            demoFinishedOnCanvas = false,
             speedMultiplier = speed,
             progress = 0f,
             currentStrokeIndex = 0,
@@ -131,11 +139,15 @@ class StrokeReplayController(
                 delay(max(40L, (220f / speed).toLong()))
             }
 
-            _replayState.value = _replayState.value.copy(
-                isReplaying = false,
-                isPaused = false,
-                progress = 1f
-            )
+            if (isActive) {
+                _replayState.value = _replayState.value.copy(
+                    isReplaying = false,
+                    isPaused = false,
+                    isDemoMode = isDemoMode,
+                    demoFinishedOnCanvas = isDemoMode,
+                    progress = 1f
+                )
+            }
         }
     }
 

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -75,6 +76,7 @@ import com.moyan.calligraphy.ui.components.AppUpdateDialog
 import com.moyan.calligraphy.ui.components.BrushRackPanel
 import com.moyan.calligraphy.ui.components.CompactBrushDock
 import com.moyan.calligraphy.ui.components.CopybookPickerDialog
+import com.moyan.calligraphy.ui.components.DemoCompletedBar
 import com.moyan.calligraphy.ui.components.ExportAndGalleryDialog
 import com.moyan.calligraphy.ui.components.InkstickTogglePill
 import com.moyan.calligraphy.ui.components.OpenBadge
@@ -179,6 +181,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
             TopStudioBar(
                 inkState = inkState,
                 config = deskConfig,
+                replayState = replayState,
                 layout = adaptiveLayout,
                 hasUpdateBadge = updateState.status == UpdateStatus.UPDATE_AVAILABLE ||
                     updateState.status == UpdateStatus.READY_TO_INSTALL,
@@ -494,7 +497,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                 onFontStyleChange = viewModel::setCopybookFontStyle,
                 onOpacityChange = viewModel::setCopybookOpacity,
                 onTintModeChange = viewModel::setCopybookTintMode,
-                onPlayDemoYong = viewModel::replayCurrentOrDemo,
+                onPlayDemoYong = viewModel::playDemoYong,
                 onDismiss = { showCopybookDialog = false }
             )
         }
@@ -590,7 +593,15 @@ private fun PaperCanvasContainer(
                 state = replayState,
                 onTogglePause = viewModel.replayController::togglePause,
                 onSelectSpeed = viewModel.replayController::setSpeed,
-                onStop = viewModel.replayController::stopReplay,
+                onStop = { viewModel.stopReplay() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+            )
+        } else if (replayState.demoFinishedOnCanvas) {
+            DemoCompletedBar(
+                onReplay = viewModel::playDemoYong,
+                onClearDemo = { viewModel.stopReplay() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
@@ -604,7 +615,7 @@ private fun PaperCanvasContainer(
                     .background(t.glass)
                     .border(1.dp, t.borderStrong, PillShape)
                     .clickable(onClick = onOpenCopybook)
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                    .padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -616,6 +627,16 @@ private fun PaperCanvasContainer(
                     fontWeight = OpenMedium,
                     style = TnumStyle
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(t.surface)
+                        .clickable { viewModel.applyCopybook(null, false) }
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "收起字帖", tint = t.muted, modifier = Modifier.size(11.dp))
+                }
             }
         }
     }
@@ -1189,6 +1210,7 @@ private fun WaterBasinPanelCard(
 private fun TopStudioBar(
     inkState: InkStudioState,
     config: DeskUiConfig,
+    replayState: ReplayUiState,
     layout: AdaptiveDeskLayout,
     hasUpdateBadge: Boolean,
     onUndo: () -> Unit,
@@ -1312,11 +1334,12 @@ private fun TopStudioBar(
             }
 
             val iconBtnSize = if (isNarrowPhone) 28.dp else 32.dp
-            IconButton(onClick = onUndo, enabled = config.canUndo, modifier = Modifier.size(iconBtnSize)) {
+            val undoAvailable = config.canUndo || replayState.isDemoMode || replayState.demoFinishedOnCanvas
+            IconButton(onClick = onUndo, enabled = undoAvailable, modifier = Modifier.size(iconBtnSize)) {
                 Icon(
                     Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = "撤销",
-                    tint = if (config.canUndo) t.ink else t.faint,
+                    contentDescription = if (replayState.demoFinishedOnCanvas) "清除示范" else "撤销",
+                    tint = if (undoAvailable) t.ink else t.faint,
                     modifier = Modifier.size(18.dp)
                 )
             }
