@@ -2,11 +2,14 @@
 
 专为 **OPPO Pad 2（7:5 / 144Hz）**、**OPPO Find N5 折叠屏（外屏 / 展开方屏 / 悬停台面 / 书本分屏）** 以及 **普通直板 Android 手机** 打造的原生毛笔书法应用，还原俯视拟真书桌体验、传统文房闭环流程与经典名家碑帖临摹。
 
-> **当前版本**：`v0.2.2`（`versionCode = 4`） · `Kotlin` + `Jetpack Compose` + `OpenGL ES 3.0 / GLSL ES 3.0` + `Jetpack WindowManager`
+> **当前版本**：`v0.3.0`（`versionCode = 5`） · `Kotlin` + `Jetpack Compose` + `OpenUI` + `OpenGL ES 3.0` + `Jetpack WindowManager`
 
 ---
 
 ## 核心特性
+
+### 0. OpenUI 极简浅/深色设计体系（新增）
+- 参考 `thesysdev/openui` 重塑全应用视觉：支持 **跟随系统 / 浅色 / 深色** 三态切换（默认极简素雅中性画布 `#F5F5F5` / `#0F0F11`）、`1dp` 极细描边卡片、反色高对比胶囊选中态、柔和语义徽章（`OpenBadge`）、等宽对齐数字（`tnum`）与圆角线性图标，让宣纸、端砚、徽墨条、青瓷水盂与四支毛笔如同艺廊展品般清透呈现；仍保留胡桃木、乌木案等传统案面可选。
 
 ### 1. 全形态屏幕与折叠屏深度适配
 - **普通手机竖屏 / OPPO Find N5 折叠外屏**：紧凑顶栏 + 竖幅 5:7 宣纸 + 底部横向文房托盘（端砚、青瓷水盂、实染四毫笔搁拇指即达）。

@@ -174,12 +174,20 @@ enum class PaperFormat(
         get() = widthPx.toFloat() / heightPx.toFloat()
 }
 
+enum class AppThemeMode(val displayName: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色")
+}
+
 enum class DeskMaterial(
     val displayName: String,
     val primaryHex: Long,
     val secondaryHex: Long,
-    val grainAlpha: Float
+    val grainAlpha: Float,
+    val followsTheme: Boolean = false
 ) {
+    OPENUI_STUDIO("素简案面", 0xFFF5F5F5, 0xFFF5F5F5, 0.0f, followsTheme = true),
     WALNUT("胡桃木", 0xFF2D2118, 0xFF1F1610, 0.14f),
     EBONY("乌木案", 0xFF1B1A19, 0xFF121110, 0.10f),
     SLATE("端石青", 0xFF23282B, 0xFF171B1E, 0.12f),

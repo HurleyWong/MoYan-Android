@@ -71,6 +71,7 @@ class PaperGLRenderer(
         data class UpdatePaper(val paper: PaperType) : Command()
         data class UpdatePaperFormat(val format: PaperFormat) : Command()
         data class UpdateDeskMaterial(val material: DeskMaterial) : Command()
+        data class UpdateDeskBgColor(val r: Float, val g: Float, val b: Float) : Command()
         data class UpdateGrid(val style: GridStyle, val cols: Int, val rows: Int, val visible: Boolean) : Command()
         data class UpdateInkColor(val color: InkColorPreset) : Command()
         data class UpdateViewport(val zoom: Float, val panX: Float, val panY: Float) : Command()
@@ -141,7 +142,9 @@ class PaperGLRenderer(
 
     // Current paper / render parameters
     private var paperType: PaperType = PaperType.RAW_XUAN
-    private var deskMaterial: DeskMaterial = DeskMaterial.WALNUT
+    private var deskMaterial: DeskMaterial = DeskMaterial.OPENUI_STUDIO
+    private var customDeskBgRgb: FloatArray = floatArrayOf(0.96f, 0.96f, 0.96f)
+    private var useCustomDeskBg: Boolean = true
     private var inkColor: InkColorPreset = InkColorPreset.OIL_SOOT
     private var gridStyle: GridStyle = GridStyle.MI_ZI
     private var gridCols: Int = 6
@@ -276,6 +279,10 @@ class PaperGLRenderer(
 
     fun setDeskMaterial(material: DeskMaterial) {
         commands.add(Command.UpdateDeskMaterial(material))
+    }
+
+    fun setDeskBackgroundRgb(r: Float, g: Float, b: Float) {
+        commands.add(Command.UpdateDeskBgColor(r, g, b))
     }
 
     fun setGrid(style: GridStyle, cols: Int, rows: Int, visible: Boolean) {
@@ -431,6 +438,11 @@ class PaperGLRenderer(
                 }
                 is Command.UpdateDeskMaterial -> {
                     deskMaterial = cmd.material
+                    useCustomDeskBg = cmd.material.followsTheme
+                    needsComposite = true
+                }
+                is Command.UpdateDeskBgColor -> {
+                    customDeskBgRgb = floatArrayOf(cmd.r, cmd.g, cmd.b)
                     needsComposite = true
                 }
                 is Command.UpdateGrid -> {
@@ -743,10 +755,19 @@ class PaperGLRenderer(
             val (fitX, fitY) = PaperViewportMath.computeAspectFitScale(
                 surfaceWidth, surfaceHeight, canvasWidth, canvasHeight
             )
-            val deskHex = deskMaterial.secondaryHex
-            val dr = ((deskHex shr 16) and 0xFF) / 255f
-            val dg = ((deskHex shr 8) and 0xFF) / 255f
-            val db = (deskHex and 0xFF) / 255f
+            val dr: Float
+            val dg: Float
+            val db: Float
+            if (useCustomDeskBg || deskMaterial.followsTheme) {
+                dr = customDeskBgRgb[0]
+                dg = customDeskBgRgb[1]
+                db = customDeskBgRgb[2]
+            } else {
+                val deskHex = deskMaterial.secondaryHex
+                dr = ((deskHex shr 16) and 0xFF) / 255f
+                dg = ((deskHex shr 8) and 0xFF) / 255f
+                db = (deskHex and 0xFF) / 255f
+            }
             GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uPanOffset"), panX, panY)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progComposite, "uZoom"), zoom)
             GLES30.glUniform2f(GLES30.glGetUniformLocation(progComposite, "uAspectFitScale"), fitX, fitY)

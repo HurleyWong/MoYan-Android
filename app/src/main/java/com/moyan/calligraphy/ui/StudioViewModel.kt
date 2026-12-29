@@ -1,6 +1,7 @@
 package com.moyan.calligraphy.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import com.moyan.calligraphy.engine.ReplayUiState
 import com.moyan.calligraphy.engine.StrokeReplayController
 import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
+import com.moyan.calligraphy.model.AppThemeMode
 import com.moyan.calligraphy.model.ArtworkDocument
 import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.CalligraphyFontStyle
@@ -42,13 +44,14 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 data class DeskUiConfig(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val paperType: PaperType = PaperType.RAW_XUAN,
     val paperFormat: PaperFormat = PaperFormat.LANDSCAPE_7_5,
     val gridStyle: GridStyle = GridStyle.MI_ZI,
     val gridColumns: Int = 6,
     val gridRows: Int = 4,
     val showGrid: Boolean = true,
-    val deskMaterial: DeskMaterial = DeskMaterial.WALNUT,
+    val deskMaterial: DeskMaterial = DeskMaterial.OPENUI_STUDIO,
     val stylusOnlyMode: Boolean = false,
     val motionPredictionEnabled: Boolean = true,
     val leftHandedDesk: Boolean = false,
@@ -84,7 +87,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     val updateState: StateFlow<UpdateUiState> = updateManager.uiState
     private var updateJob: Job? = null
 
-    private val _deskConfig = MutableStateFlow(DeskUiConfig())
+    private val uiPrefs = application.getSharedPreferences("moyan_ui_prefs", Context.MODE_PRIVATE)
+    private val _deskConfig = MutableStateFlow(
+        DeskUiConfig(
+            themeMode = runCatching {
+                AppThemeMode.valueOf(uiPrefs.getString("theme_mode", AppThemeMode.SYSTEM.name) ?: "")
+            }.getOrDefault(AppThemeMode.SYSTEM)
+        )
+    )
     val deskConfig: StateFlow<DeskUiConfig> = _deskConfig.asStateFlow()
 
     // Stroke history stacks (up to 200 undo steps)
@@ -306,6 +316,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     fun selectInkColor(preset: InkColorPreset) {
         inkStateMachine.selectInkColor(preset)
         paperRenderer.setInkColor(preset)
+    }
+
+    fun selectThemeMode(mode: AppThemeMode) {
+        uiPrefs.edit().putString("theme_mode", mode.name).apply()
+        _deskConfig.value = _deskConfig.value.copy(themeMode = mode)
     }
 
     fun selectDeskMaterial(material: DeskMaterial) {

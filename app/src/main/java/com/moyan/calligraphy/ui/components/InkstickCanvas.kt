@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.render.CopybookRasterizer
-import com.moyan.calligraphy.ui.theme.MoYanColors
+import com.moyan.calligraphy.ui.theme.Open
+import com.moyan.calligraphy.ui.theme.OpenSemiBold
+import com.moyan.calligraphy.ui.theme.PillShape
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -240,7 +242,8 @@ fun SculptedInkstickOverlay(
 }
 
 /**
- * Refined miniature gilded-ebony Huizhou Inkstick toggle pill replacing the plain text button.
+ * OpenUI-styled pill toggle with a miniature gilded-ebony Huizhou Inkstick emblem:
+ * flips to inverted `Open.ink` fill when grinding, crisp `Open.surface` hairline pill when idle.
  */
 @Composable
 fun InkstickTogglePill(
@@ -249,32 +252,28 @@ fun InkstickTogglePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (selected) {
-        Brush.horizontalGradient(listOf(Color(0xFFD7B56D), Color(0xFFB58C3C)))
-    } else {
-        Brush.horizontalGradient(listOf(Color(0xFF2B2521), Color(0xFF1E1916)))
-    }
-    val border = if (selected) Color(0xFFF6DF96) else MoYanColors.BrassGold.copy(alpha = 0.45f)
+    val t = Open
+    val bg = if (selected) t.ink else t.surface
+    val fg = if (selected) t.onInk else t.ink
+    val border = if (selected) t.ink else t.borderStrong
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .clip(PillShape)
+            .background(bg, PillShape)
+            .border(1.dp, border, PillShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = if (compact) 4.dp else 5.dp),
+            .padding(horizontal = if (compact) 6.dp else 9.dp, vertical = if (compact) 4.dp else 5.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Miniature sculpted ebony-and-gold inkstick icon
-        Canvas(modifier = Modifier.size(width = if (compact) 8.dp else 10.dp, height = if (compact) 13.dp else 15.dp)) {
+        Canvas(modifier = Modifier.size(width = if (compact) 8.dp else 9.dp, height = if (compact) 12.dp else 14.dp)) {
             val w = size.width
             val h = size.height
             val c = w * 0.22f
             val path = buildOctagonPath(0f, 0f, w, h, c)
             drawPath(path, color = Color(0xFF171517))
-            drawPath(path, color = if (selected) Color(0xFF4A3614) else Color(0xFFD7B56D), style = Stroke(width = 1.1f))
-            // Tiny gold center plaque line
+            drawPath(path, color = Color(0xFFD7B56D), style = Stroke(width = 1.1f))
             drawLine(
                 color = Color(0xFFF2D68A),
                 start = Offset(w * 0.5f, h * 0.24f),
@@ -285,9 +284,10 @@ fun InkstickTogglePill(
         Spacer(Modifier.width(if (compact) 3.dp else 5.dp))
         Text(
             text = if (selected) (if (compact) "研墨" else "研墨中") else (if (compact) "墨条" else "执墨条"),
-            color = if (selected) MoYanColors.InkBlack else MoYanColors.XuanIvory,
+            color = fg,
             fontSize = if (compact) 10.sp else 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = OpenSemiBold,
+            letterSpacing = (-0.1).sp,
             maxLines = 1,
             softWrap = false
         )
