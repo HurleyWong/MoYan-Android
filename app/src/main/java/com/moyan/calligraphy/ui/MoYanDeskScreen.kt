@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
@@ -67,6 +68,7 @@ import com.moyan.calligraphy.data.UpdateStatus
 import com.moyan.calligraphy.engine.InkPhase
 import com.moyan.calligraphy.engine.InkStudioState
 import com.moyan.calligraphy.engine.ReplayUiState
+import com.moyan.calligraphy.model.BrushTipPreset
 import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.DeskMaterial
 import com.moyan.calligraphy.render.DynamicVesselView
@@ -74,6 +76,7 @@ import com.moyan.calligraphy.render.PaperSurfaceView
 import com.moyan.calligraphy.render.VesselMode
 import com.moyan.calligraphy.ui.components.AppUpdateDialog
 import com.moyan.calligraphy.ui.components.BrushRackPanel
+import com.moyan.calligraphy.ui.components.BrushTipSizeDialog
 import com.moyan.calligraphy.ui.components.CompactBrushDock
 import com.moyan.calligraphy.ui.components.CopybookPickerDialog
 import com.moyan.calligraphy.ui.components.DemoCompletedBar
@@ -122,6 +125,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
     val isDark = IsOpenDark
 
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showBrushTipDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showOppoDialog by remember { mutableStateOf(false) }
     var showCopybookDialog by remember { mutableStateOf(false) }
@@ -190,6 +194,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                 onUndo = viewModel::undo,
                 onRedo = viewModel::redo,
                 onNewSheet = viewModel::newPaperSheet,
+                onOpenBrushTip = { showBrushTipDialog = true },
                 onOpenCopybook = { showCopybookDialog = true },
                 onReplay = viewModel::replayCurrentOrDemo,
                 onOpenExport = { showExportDialog = true },
@@ -284,6 +289,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                         TabletopConsoleRow(
                             inkState = inkState,
                             grindToolSelected = deskConfig.grindToolSelected,
+                            brushTipScale = deskConfig.brushTipScale,
                             viewModel = viewModel,
                             onInkstoneViewReady = { inkstoneViewRef = it },
                             onBasinViewReady = { basinViewRef = it },
@@ -291,6 +297,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                             onAddInkstoneWater = onAddInkstoneWater,
                             onRefreshBasinWater = onRefreshBasinWater,
                             onSelectBrush = viewModel::selectBrush,
+                            onOpenBrushTip = { showBrushTipDialog = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(bottomWeight)
@@ -348,12 +355,14 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                         StudioVesselsColumn(
                             inkState = inkState,
                             grindToolSelected = deskConfig.grindToolSelected,
+                            brushTipScale = deskConfig.brushTipScale,
                             onInkstoneViewReady = { inkstoneViewRef = it },
                             onBasinViewReady = { basinViewRef = it },
                             onToggleGrindTool = viewModel::toggleGrindTool,
                             onAddInkstoneWater = onAddInkstoneWater,
                             onRefreshBasinWater = onRefreshBasinWater,
                             onSelectBrush = viewModel::selectBrush,
+                            onOpenBrushTip = { showBrushTipDialog = true },
                             viewModel = viewModel,
                             compactBrushRows = false,
                             modifier = Modifier
@@ -379,6 +388,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                             TabletopConsoleRow(
                                 inkState = inkState,
                                 grindToolSelected = deskConfig.grindToolSelected,
+                                brushTipScale = deskConfig.brushTipScale,
                                 viewModel = viewModel,
                                 onInkstoneViewReady = { inkstoneViewRef = it },
                                 onBasinViewReady = { basinViewRef = it },
@@ -386,6 +396,7 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                                 onAddInkstoneWater = onAddInkstoneWater,
                                 onRefreshBasinWater = onRefreshBasinWater,
                                 onSelectBrush = viewModel::selectBrush,
+                                onOpenBrushTip = { showBrushTipDialog = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(200.dp)
@@ -405,12 +416,14 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
                                 StudioVesselsColumn(
                                     inkState = inkState,
                                     grindToolSelected = deskConfig.grindToolSelected,
+                                    brushTipScale = deskConfig.brushTipScale,
                                     onInkstoneViewReady = { inkstoneViewRef = it },
                                     onBasinViewReady = { basinViewRef = it },
                                     onToggleGrindTool = viewModel::toggleGrindTool,
                                     onAddInkstoneWater = onAddInkstoneWater,
                                     onRefreshBasinWater = onRefreshBasinWater,
                                     onSelectBrush = viewModel::selectBrush,
+                                    onOpenBrushTip = { showBrushTipDialog = true },
                                     viewModel = viewModel,
                                     compactBrushRows = isUnfoldedSquare,
                                     modifier = Modifier
@@ -448,11 +461,25 @@ fun MoYanDeskScreen(viewModel: StudioViewModel) {
         }
 
         // OpenUI Dialogs
+        if (showBrushTipDialog) {
+            BrushTipSizeDialog(
+                activeBrush = inkState.activeBrush,
+                activeInkColor = inkState.activeColor,
+                paperType = deskConfig.paperType,
+                brushTipScale = deskConfig.brushTipScale,
+                onSelectBrush = viewModel::selectBrush,
+                onBrushTipScaleChange = viewModel::setBrushTipScale,
+                onDismiss = { showBrushTipDialog = false }
+            )
+        }
+
         if (showSettingsDialog) {
             StudioSettingsDialog(
                 config = deskConfig,
+                activeBrush = inkState.activeBrush,
                 activeInkColor = inkState.activeColor,
                 onSelectThemeMode = viewModel::selectThemeMode,
+                onBrushTipScaleChange = viewModel::setBrushTipScale,
                 onSelectPaper = viewModel::selectPaper,
                 onSelectPaperFormat = viewModel::selectPaperFormat,
                 onSelectGrid = viewModel::selectGrid,
@@ -766,6 +793,7 @@ private fun BottomPhoneStudioDock(
 private fun TabletopConsoleRow(
     inkState: InkStudioState,
     grindToolSelected: Boolean,
+    brushTipScale: Float,
     viewModel: StudioViewModel,
     onInkstoneViewReady: (DynamicVesselView) -> Unit,
     onBasinViewReady: (DynamicVesselView) -> Unit,
@@ -773,6 +801,7 @@ private fun TabletopConsoleRow(
     onAddInkstoneWater: () -> Unit,
     onRefreshBasinWater: () -> Unit,
     onSelectBrush: (BrushType) -> Unit,
+    onOpenBrushTip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -804,7 +833,9 @@ private fun TabletopConsoleRow(
             activeBrush = inkState.activeBrush,
             brushLoads = inkState.brushLoads,
             inkColor = inkState.activeColor,
+            brushTipScale = brushTipScale,
             onSelectBrush = onSelectBrush,
+            onOpenTipSize = onOpenBrushTip,
             compactRowHeight = true,
             modifier = Modifier
                 .weight(0.34f)
@@ -895,12 +926,14 @@ private fun CompactLandscapeVesselColumn(
 private fun StudioVesselsColumn(
     inkState: InkStudioState,
     grindToolSelected: Boolean,
+    brushTipScale: Float,
     onInkstoneViewReady: (DynamicVesselView) -> Unit,
     onBasinViewReady: (DynamicVesselView) -> Unit,
     onToggleGrindTool: () -> Unit,
     onAddInkstoneWater: () -> Unit,
     onRefreshBasinWater: () -> Unit,
     onSelectBrush: (BrushType) -> Unit,
+    onOpenBrushTip: () -> Unit,
     viewModel: StudioViewModel,
     compactBrushRows: Boolean,
     modifier: Modifier = Modifier
@@ -933,7 +966,9 @@ private fun StudioVesselsColumn(
             activeBrush = inkState.activeBrush,
             brushLoads = inkState.brushLoads,
             inkColor = inkState.activeColor,
+            brushTipScale = brushTipScale,
             onSelectBrush = onSelectBrush,
+            onOpenTipSize = onOpenBrushTip,
             compactRowHeight = compactBrushRows,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1248,6 +1283,7 @@ private fun TopStudioBar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onNewSheet: () -> Unit,
+    onOpenBrushTip: () -> Unit,
     onOpenCopybook: () -> Unit,
     onReplay: () -> Unit,
     onOpenExport: () -> Unit,
@@ -1301,10 +1337,12 @@ private fun TopStudioBar(
                 )
             }
 
+            val tipLabel = BrushTipPreset.nearestLabel(config.brushTipScale)
             if (isNarrowPhone) {
                 OpenBadge(
-                    text = "${inkState.phase.label}·${inkState.activeBrush.displayName}",
-                    tone = phaseTone
+                    text = "${inkState.activeBrush.displayName}·$tipLabel",
+                    tone = phaseTone,
+                    modifier = Modifier.clickable(onClick = onOpenBrushTip)
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1320,6 +1358,12 @@ private fun TopStudioBar(
                             fontWeight = OpenSemiBold,
                             letterSpacing = (-0.2).sp,
                             maxLines = 1
+                        )
+                        OpenBadge(
+                            text = "笔锋 $tipLabel",
+                            tone = OpenBadgeTone.NEUTRAL,
+                            icon = Icons.Rounded.Brush,
+                            modifier = Modifier.clickable(onClick = onOpenBrushTip)
                         )
                         OpenBadge(text = config.paperType.displayName, tone = OpenBadgeTone.NEUTRAL)
                     }
@@ -1410,6 +1454,11 @@ private fun TopStudioBar(
                         onDismissRequest = { overflowExpanded = false },
                         containerColor = t.canvas
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("笔锋粗细调节（${BrushTipPreset.nearestLabel(config.brushTipScale)}）", color = t.ink, fontWeight = OpenMedium) },
+                            leadingIcon = { Icon(Icons.Rounded.Brush, null, tint = t.ink) },
+                            onClick = { overflowExpanded = false; onOpenBrushTip() }
+                        )
                         DropdownMenuItem(
                             text = { Text("名家碑帖与诗词临摹", color = t.ink, fontWeight = OpenMedium) },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, null, tint = t.ink) },

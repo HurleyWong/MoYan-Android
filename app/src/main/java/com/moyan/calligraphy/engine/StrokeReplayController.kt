@@ -118,9 +118,9 @@ class StrokeReplayController(
                     )
 
                     val step = if (sampleIdx == 0) {
-                        meshBuilder.beginStroke(sample, stroke.brushType, paper, replayMachine)
+                        meshBuilder.beginStroke(sample, stroke.brushType, paper, replayMachine, stroke.tipScale)
                     } else {
-                        meshBuilder.appendSample(sample, stroke.brushType, paper, replayMachine)
+                        meshBuilder.appendSample(sample, stroke.brushType, paper, replayMachine, stroke.tipScale)
                     }
                     renderer.enqueueStamps(step.stamps)
                     prevSample = sample
@@ -132,7 +132,7 @@ class StrokeReplayController(
                 }
 
                 prevSample?.let { last ->
-                    val tail = meshBuilder.endStroke(last, stroke.brushType, paper, replayMachine)
+                    val tail = meshBuilder.endStroke(last, stroke.brushType, paper, replayMachine, stroke.tipScale)
                     renderer.enqueueStamps(tail.stamps)
                 }
                 renderer.commitLiveStroke()
@@ -210,15 +210,17 @@ class StrokeReplayController(
                     isStylus = true
                 )
                 val step = if (idx == 0) {
-                    meshBuilder.beginStroke(sample, stroke.brushType, paper, tempMachine)
+                    meshBuilder.beginStroke(sample, stroke.brushType, paper, tempMachine, stroke.tipScale)
                 } else {
-                    meshBuilder.appendSample(sample, stroke.brushType, paper, tempMachine)
+                    meshBuilder.appendSample(sample, stroke.brushType, paper, tempMachine, stroke.tipScale)
                 }
                 renderer.enqueueStamps(step.stamps)
                 prev = sample
             }
             prev?.let { last ->
-                renderer.enqueueStamps(meshBuilder.endStroke(last, stroke.brushType, paper, tempMachine).stamps)
+                renderer.enqueueStamps(
+                    meshBuilder.endStroke(last, stroke.brushType, paper, tempMachine, stroke.tipScale).stamps
+                )
             }
             renderer.commitLiveStroke()
         }

@@ -185,7 +185,7 @@ class StylusInputSampler(
                 }
 
                 activePointerId = event.getPointerId(idx)
-                syntheticDwellPressure = 0.28f
+                syntheticDwellPressure = 0.34f
                 prevVelocityX = 0f
                 prevVelocityY = 0f
 
@@ -434,13 +434,13 @@ class StylusInputSampler(
      */
     private fun synthesizeFingerPressure(speedPxPerSec: Float, dtSec: Float): Float {
         val target = when {
-            speedPxPerSec < 75f -> 0.72f
-            speedPxPerSec < 420f -> 0.48f - (speedPxPerSec - 75f) / 1150f
-            else -> (0.24f - (speedPxPerSec - 420f) / 5200f).coerceAtLeast(0.10f)
+            speedPxPerSec < 80f -> 0.78f
+            speedPxPerSec < 430f -> 0.56f - (speedPxPerSec - 80f) / 1150f
+            else -> (0.30f - (speedPxPerSec - 430f) / 5000f).coerceAtLeast(0.14f)
         }
         val blend = min(1f, dtSec * 12f)
         syntheticDwellPressure += (target - syntheticDwellPressure) * blend
-        return syntheticDwellPressure.coerceIn(0.10f, 0.84f)
+        return syntheticDwellPressure.coerceIn(0.12f, 0.88f)
     }
 
     /**

@@ -377,12 +377,11 @@ class InkStateMachine(
                 return@commit cur.copy(phase = InkPhase.DRY, dryWarningEventId = warnId)
             }
 
-            // Realistic calligraphy ink budget calibrated for refined fine-tip brush radii:
+            // Realistic calligraphy ink budget calibrated for balanced adjustable brush widths:
             // One full dip writes ~2.5-3.5 Chinese characters (~13-18 strokes on raw Xuan,
-            // ~3.5-5 characters on semi/sized Xuan), progressing naturally from lush wet ink
-            // -> balanced dark -> expressive dry-brush 飞白 -> DRY.
+            // ~3.5-5 characters on semi/sized Xuan), naturally scaling with user-chosen tip thickness.
             val effectiveWidthPx = 10f + max(2f, strokeWidthPx) * 0.85f
-            val sweptAreaNorm = (distancePx * effectiveWidthPx) / (52_000f * brush.inkCapacity)
+            val sweptAreaNorm = (distancePx * effectiveWidthPx) / (68_000f * brush.inkCapacity)
             val consumption = sweptAreaNorm * paper.absorbency * (0.68f + 0.48f * pressure)
 
             // Speed reduces transfer time per millimeter -> encourages crisp 飞白 when ink gets low

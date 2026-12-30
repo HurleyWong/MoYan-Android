@@ -9,6 +9,7 @@ import com.moyan.calligraphy.engine.StrokeReplayController
 import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.ArtworkDocument
+import com.moyan.calligraphy.model.BrushTipPreset
 import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookCategory
@@ -73,16 +74,16 @@ class MoYanCoreEngineTest {
         fsm.onInteractionEnd()
         assertEquals(InkPhase.LOADED, fsm.snapshot().phase)
 
-        // 5. WRITING: realistic calligraphy longevity with refined fine-tip widths —
+        // 5. WRITING: realistic calligraphy longevity with balanced brush widths —
         // 1 full dip writes ~2-3.5 characters (~12-18 strokes on raw Xuan) before running dry
-        val initialStroke = fsm.onStrokeStep(30f, 18f, 0.7f, 220f, PaperType.RAW_XUAN)
+        val initialStroke = fsm.onStrokeStep(30f, 24f, 0.7f, 220f, PaperType.RAW_XUAN)
         assertTrue(initialStroke.canMarkPaper)
         assertEquals(InkPhase.WRITING, fsm.snapshot().phase)
         assertTrue(initialStroke.pigmentDensity > 0.35f)
 
         // Simulate 10 normal 180px strokes (~1,800px = ~2 full grid characters): MUST still have ink!
         repeat(10) {
-            val midOut = fsm.onStrokeStep(180f, 22f, 0.58f, 450f, PaperType.RAW_XUAN)
+            val midOut = fsm.onStrokeStep(180f, 30f, 0.58f, 450f, PaperType.RAW_XUAN)
             assertTrue("Brush should NOT run out of ink after only 1-2 characters", midOut.canMarkPaper)
         }
         assertFalse("Brush should remain loaded after ~2 characters", fsm.snapshot().currentBrushLoad.isDry)
@@ -91,7 +92,7 @@ class MoYanCoreEngineTest {
         var lastOut = initialStroke
         var ranDryStep = -1
         for (i in 1..20) {
-            val step = fsm.onStrokeStep(180f, 24f, 0.68f, 1400f, PaperType.RAW_XUAN)
+            val step = fsm.onStrokeStep(180f, 32f, 0.68f, 1400f, PaperType.RAW_XUAN)
             if (step.canMarkPaper) {
                 lastOut = step
             } else if (ranDryStep == -1) {
@@ -143,6 +144,15 @@ class MoYanCoreEngineTest {
         assertTrue(gEnd.stamps.size >= 3)
         // Calligraphic exit taper shrinks footprint radius toward a fine point
         assertTrue(gEnd.stamps.last().radiusMajor < gEnd.stamps.first().radiusMajor)
+
+        // User-selectable brush tip scale monotonically scales radius across presets
+        val rFine = builder.computeRadius(0.55f, 300f, BrushType.JIAN_HAO, BrushTipPreset.ULTRA_FINE.scale)
+        val rMid = builder.computeRadius(0.55f, 300f, BrushType.JIAN_HAO, BrushTipPreset.BALANCED.scale)
+        val rBold = builder.computeRadius(0.55f, 300f, BrushType.JIAN_HAO, BrushTipPreset.BOLD.scale)
+        assertTrue("Fine preset should be noticeably slimmer than balanced", rFine < rMid * 0.80f)
+        assertTrue("Bold preset should be noticeably fuller than balanced", rBold > rMid * 1.35f)
+        assertEquals("适中", BrushTipPreset.nearestLabel(1.00f))
+        assertEquals("极细", BrushTipPreset.nearestLabel(0.65f))
     }
 
     @Test
@@ -163,6 +173,7 @@ class MoYanCoreEngineTest {
     @Test
     fun artworkDocument_serializesAndDeserializesLosslessly() {
         val strokes = StrokeReplayController.buildDemoYongStrokes(1960, 1400)
+            .mapIndexed { idx, s -> if (idx == 0) s.copy(tipScale = 1.35f) else s }
         val original = ArtworkDocument(
             id = "yong-demo",
             title = "永字八法",
@@ -186,6 +197,8 @@ class MoYanCoreEngineTest {
         assertEquals(original.gridStyle, restored.gridStyle)
         assertEquals(original.strokes.size, restored.strokes.size)
         assertEquals(original.strokes.first().samples.size, restored.strokes.first().samples.size)
+        assertEquals(1.35f, restored.strokes.first().tipScale, 0.01f)
+        assertEquals(1.0f, restored.strokes.last().tipScale, 0.01f)
     }
 
     @Test

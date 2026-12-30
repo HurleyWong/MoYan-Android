@@ -28,10 +28,10 @@ enum class BrushType(
         displayName = "狼毫",
         subtitle = "小楷 · 劲健",
         hairType = "黄鼠狼尾毛",
-        minRadiusPx = 0.8f,
-        maxRadiusPx = 11.5f,
-        stiffness = 0.88f,
-        bristleLengthPx = 12f,
+        minRadiusPx = 1.0f,
+        maxRadiusPx = 15.5f,
+        stiffness = 0.87f,
+        bristleLengthPx = 14f,
         inkCapacity = 0.72f,
         strandDensity = 14f,
         shaftColorHex = 0xFF6B4C35,
@@ -41,10 +41,10 @@ enum class BrushType(
         displayName = "兼毫",
         subtitle = "中楷 · 刚柔",
         hairType = "紫毫羊毫兼配",
-        minRadiusPx = 1.1f,
-        maxRadiusPx = 20.5f,
+        minRadiusPx = 1.5f,
+        maxRadiusPx = 27.5f,
         stiffness = 0.66f,
-        bristleLengthPx = 19f,
+        bristleLengthPx = 22f,
         inkCapacity = 1.05f,
         strandDensity = 18f,
         shaftColorHex = 0xFF8C6442,
@@ -54,10 +54,10 @@ enum class BrushType(
         displayName = "羊毫",
         subtitle = "大楷 · 丰润",
         hairType = "山羊细光锋",
-        minRadiusPx = 1.6f,
-        maxRadiusPx = 33f,
-        stiffness = 0.40f,
-        bristleLengthPx = 28f,
+        minRadiusPx = 2.2f,
+        maxRadiusPx = 44f,
+        stiffness = 0.39f,
+        bristleLengthPx = 32f,
         inkCapacity = 1.48f,
         strandDensity = 24f,
         shaftColorHex = 0xFFA4805A,
@@ -67,15 +67,40 @@ enum class BrushType(
         displayName = "斗笔",
         subtitle = "行草 · 豪放",
         hairType = "长锋大兼毫",
-        minRadiusPx = 2.4f,
-        maxRadiusPx = 52f,
-        stiffness = 0.34f,
-        bristleLengthPx = 38f,
+        minRadiusPx = 3.4f,
+        maxRadiusPx = 68f,
+        stiffness = 0.33f,
+        bristleLengthPx = 44f,
         inkCapacity = 1.95f,
         strandDensity = 32f,
         shaftColorHex = 0xFF4E3524,
         ferruleColorHex = 0xFF1F1A17
     )
+}
+
+/**
+ * Quick presets for user-selectable brush tip thickness scaling (笔锋粗细档位).
+ */
+enum class BrushTipPreset(val displayName: String, val scale: Float) {
+    ULTRA_FINE("极细", 0.65f),
+    FINE("偏细", 0.85f),
+    BALANCED("适中", 1.00f),
+    FULL("偏粗", 1.30f),
+    BOLD("雄浑", 1.60f);
+
+    companion object {
+        const val MIN_SCALE = 0.55f
+        const val MAX_SCALE = 1.85f
+
+        fun nearestLabel(scale: Float): String {
+            val match = entries.minByOrNull { kotlin.math.abs(it.scale - scale) }
+            return if (match != null && kotlin.math.abs(match.scale - scale) < 0.06f) {
+                match.displayName
+            } else {
+                "${(scale * 100).toInt()}%"
+            }
+        }
+    }
 }
 
 /**
@@ -247,7 +272,8 @@ data class StrokeRecord(
     val initialExcessInk: Float,
     val initialWaterLoad: Float,
     val initialInkShade: Float,
-    val samples: List<RecordedSample>
+    val samples: List<RecordedSample>,
+    val tipScale: Float = 1.0f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -258,6 +284,7 @@ data class StrokeRecord(
         put("excessInk", initialExcessInk.toDouble())
         put("waterLoad", initialWaterLoad.toDouble())
         put("inkShade", initialInkShade.toDouble())
+        put("tipScale", (tipScale * 100f).toInt() / 100.0)
         val arr = JSONArray()
         for (s in samples) {
             arr.put(JSONArray().apply {
@@ -300,7 +327,9 @@ data class StrokeRecord(
                 initialExcessInk = obj.optDouble("excessInk", 0.1).toFloat(),
                 initialWaterLoad = obj.optDouble("waterLoad", 0.7).toFloat(),
                 initialInkShade = obj.optDouble("inkShade", 0.9).toFloat(),
-                samples = list
+                samples = list,
+                tipScale = obj.optDouble("tipScale", 1.0).toFloat()
+                    .coerceIn(BrushTipPreset.MIN_SCALE, BrushTipPreset.MAX_SCALE)
             )
         }
     }

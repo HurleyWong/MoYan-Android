@@ -22,6 +22,7 @@ import com.moyan.calligraphy.engine.StylusInputSampler
 import com.moyan.calligraphy.engine.StylusSample
 import com.moyan.calligraphy.model.AppThemeMode
 import com.moyan.calligraphy.model.ArtworkDocument
+import com.moyan.calligraphy.model.BrushTipPreset
 import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookTemplate
@@ -52,6 +53,7 @@ data class DeskUiConfig(
     val gridRows: Int = 4,
     val showGrid: Boolean = true,
     val deskMaterial: DeskMaterial = DeskMaterial.OPENUI_STUDIO,
+    val brushTipScale: Float = 1.0f,
     val stylusOnlyMode: Boolean = false,
     val motionPredictionEnabled: Boolean = true,
     val leftHandedDesk: Boolean = false,
@@ -92,7 +94,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
         DeskUiConfig(
             themeMode = runCatching {
                 AppThemeMode.valueOf(uiPrefs.getString("theme_mode", AppThemeMode.SYSTEM.name) ?: "")
-            }.getOrDefault(AppThemeMode.SYSTEM)
+            }.getOrDefault(AppThemeMode.SYSTEM),
+            brushTipScale = uiPrefs.getFloat("brush_tip_scale", 1.0f)
+                .coerceIn(BrushTipPreset.MIN_SCALE, BrushTipPreset.MAX_SCALE)
         )
     )
     val deskConfig: StateFlow<DeskUiConfig> = _deskConfig.asStateFlow()
@@ -106,6 +110,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     private var activeStrokeStartLoad: BrushInkLoad = BrushInkLoad()
     private var activeStrokeBrush: BrushType = BrushType.JIAN_HAO
     private var activeStrokeColor: InkColorPreset = InkColorPreset.OIL_SOOT
+    private var activeStrokeTipScale: Float = 1.0f
     private var lastSampleTimeMs: Long = 0L
     private var strokeMarkedPaper: Boolean = false
     private var hasUserCustomizedPaperFormat: Boolean = false
@@ -174,13 +179,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
 
         activeStrokeBrush = studio.activeBrush
         activeStrokeColor = studio.activeColor
+        activeStrokeTipScale = _deskConfig.value.brushTipScale
         activeStrokeStartLoad = studio.currentBrushLoad
         recordingSamples = ArrayList(128)
         lastSampleTimeMs = sample.timestampMs
         strokeMarkedPaper = false
 
         paperRenderer.setInkColor(activeStrokeColor)
-        val step = meshBuilder.beginStroke(sample, activeStrokeBrush, paper, inkStateMachine)
+        val step = meshBuilder.beginStroke(sample, activeStrokeBrush, paper, inkStateMachine, activeStrokeTipScale)
         if (step.stamps.isNotEmpty()) {
             strokeMarkedPaper = true
             recordingSamples.add(
@@ -198,7 +204,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
             val dtMs = (sample.timestampMs - lastSampleTimeMs).coerceIn(1L, 120L).toInt()
             lastSampleTimeMs = sample.timestampMs
 
-            val step = meshBuilder.appendSample(sample, activeStrokeBrush, paper, inkStateMachine)
+            val step = meshBuilder.appendSample(sample, activeStrokeBrush, paper, inkStateMachine, activeStrokeTipScale)
             if (step.stamps.isNotEmpty()) {
                 strokeMarkedPaper = true
                 recordingSamples.add(
@@ -208,7 +214,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
             }
         }
         if (strokeMarkedPaper && predicted != null) {
-            val predVerts = meshBuilder.buildPredictedTail(predicted, activeStrokeBrush)
+            val predVerts = meshBuilder.buildPredictedTail(predicted, activeStrokeBrush, activeStrokeTipScale)
             paperRenderer.updatePredictedTail(predVerts)
         } else {
             paperRenderer.updatePredictedTail(FloatArray(0))
@@ -217,7 +223,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
 
     override fun onCanvasStrokeEnd(sample: StylusSample) {
         val paper = _deskConfig.value.paperType
-        val tail = meshBuilder.endStroke(sample, activeStrokeBrush, paper, inkStateMachine)
+        val tail = meshBuilder.endStroke(sample, activeStrokeBrush, paper, inkStateMachine, activeStrokeTipScale)
         if (tail.stamps.isNotEmpty()) {
             strokeMarkedPaper = true
             paperRenderer.enqueueStamps(tail.stamps)
@@ -234,7 +240,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
                 initialExcessInk = activeStrokeStartLoad.excessInk,
                 initialWaterLoad = activeStrokeStartLoad.waterLoad,
                 initialInkShade = activeStrokeStartLoad.inkShade,
-                samples = recordingSamples.toList()
+                samples = recordingSamples.toList(),
+                tipScale = activeStrokeTipScale
             )
             committedStrokes.add(record)
             if (committedStrokes.size > 200) {
@@ -321,6 +328,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
     fun selectThemeMode(mode: AppThemeMode) {
         uiPrefs.edit().putString("theme_mode", mode.name).apply()
         _deskConfig.value = _deskConfig.value.copy(themeMode = mode)
+    }
+
+    fun setBrushTipScale(scale: Float) {
+        val clamped = scale.coerceIn(BrushTipPreset.MIN_SCALE, BrushTipPreset.MAX_SCALE)
+        uiPrefs.edit().putFloat("brush_tip_scale", clamped).apply()
+        _deskConfig.value = _deskConfig.value.copy(brushTipScale = clamped)
     }
 
     fun selectDeskMaterial(material: DeskMaterial) {

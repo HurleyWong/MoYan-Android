@@ -77,8 +77,10 @@ class BrushMeshBuilder {
         sample: StylusSample,
         brush: BrushType,
         paper: PaperType,
-        inkStateMachine: InkStateMachine
+        inkStateMachine: InkStateMachine,
+        tipScale: Float = 1.0f
     ): StrokeStepGeometry {
+        val clampedScale = tipScale.coerceIn(0.55f, 1.85f)
         strokeActive = true
         totalArcLength = 0f
         lastRootX = sample.x
@@ -91,7 +93,8 @@ class BrushMeshBuilder {
 
         // Initial concealed entry tip offset along tilt direction (落笔藏锋)
         val (leanX, leanY) = StylusInputSampler.tiltToLeanVector(sample.tilt, sample.orientation)
-        val entryOffset = brush.bristleLengthPx * (0.14f + 0.25f * sample.pressure)
+        val dragScale = clampedScale.coerceIn(0.75f, 1.35f)
+        val entryOffset = brush.bristleLengthPx * dragScale * (0.14f + 0.24f * sample.pressure)
         tipX = sample.x - leanX * entryOffset
         tipY = sample.y - leanY * entryOffset
 
@@ -99,7 +102,7 @@ class BrushMeshBuilder {
         historyX[0] = tipX
         historyY[0] = tipY
 
-        val initRadius = computeRadius(sample.pressure, 0f, brush) * 0.56f
+        val initRadius = computeRadius(sample.pressure, 0f, brush, clampedScale) * 0.66f
         smoothedRadius = initRadius
         smoothedAngle = sample.orientation
 
@@ -133,10 +136,12 @@ class BrushMeshBuilder {
         sample: StylusSample,
         brush: BrushType,
         paper: PaperType,
-        inkStateMachine: InkStateMachine
+        inkStateMachine: InkStateMachine,
+        tipScale: Float = 1.0f
     ): StrokeStepGeometry {
+        val clampedScale = tipScale.coerceIn(0.55f, 1.85f)
         if (!strokeActive) {
-            return beginStroke(sample, brush, paper, inkStateMachine)
+            return beginStroke(sample, brush, paper, inkStateMachine, clampedScale)
         }
 
         val dxRoot = sample.x - lastRootX
@@ -144,7 +149,7 @@ class BrushMeshBuilder {
         val distRoot = hypot(dxRoot, dyRoot)
         if (distRoot < 0.35f) {
             // Stationary press deepens brush waist (顿笔按压), still deposits rich pooling ink
-            val targetRadius = computeRadius(sample.pressure, 0f, brush)
+            val targetRadius = computeRadius(sample.pressure, 0f, brush, clampedScale)
             if (targetRadius > smoothedRadius + 0.4f) {
                 smoothedRadius += (targetRadius - smoothedRadius) * 0.35f
                 val ink = inkStateMachine.onStrokeStep(
@@ -191,7 +196,8 @@ class BrushMeshBuilder {
         val lagDist = hypot(vecX, vecY)
 
         // Effective trailing hair length grows with pressure and softens with goat hair (羊毫)
-        val maxTrailLen = brush.bristleLengthPx *
+        val dragScale = clampedScale.coerceIn(0.75f, 1.35f)
+        val maxTrailLen = brush.bristleLengthPx * dragScale *
             (0.18f + 0.65f * sample.pressure) *
             (1.08f - 0.52f * brush.stiffness)
 
@@ -216,7 +222,7 @@ class BrushMeshBuilder {
         if (tipDist < 0.2f) return StrokeStepGeometry(emptyList(), FloatArray(0))
 
         val strokeDir = atan2(tipDy.toDouble(), tipDx.toDouble()).toFloat()
-        val targetRadius = computeRadius(sample.pressure, sample.velocityPxPerSec, brush)
+        val targetRadius = computeRadius(sample.pressure, sample.velocityPxPerSec, brush, clampedScale)
         val prevRadius = smoothedRadius
 
         // Dense sub-stepping keeps fine hairlines & fast sweeps seamlessly continuous
@@ -271,14 +277,16 @@ class BrushMeshBuilder {
         finalSample: StylusSample,
         brush: BrushType,
         paper: PaperType,
-        inkStateMachine: InkStateMachine
+        inkStateMachine: InkStateMachine,
+        tipScale: Float = 1.0f
     ): StrokeStepGeometry {
         if (!strokeActive) return StrokeStepGeometry(emptyList(), FloatArray(0))
         strokeActive = false
 
         val speed = hypot(lastVelocityX, lastVelocityY)
+        val dragScale = tipScale.coerceIn(0.75f, 1.35f)
         // Refined, faithful exit taper (锋芒收笔): stays tightly anchored to actual lift point
-        val tailLen = min(brush.bristleLengthPx * 0.34f, max(1.5f, speed * 0.45f))
+        val tailLen = min(brush.bristleLengthPx * dragScale * 0.34f, max(1.5f, speed * 0.45f))
         val dirAngle = if (speed > 0.5f) {
             atan2(lastVelocityY.toDouble(), lastVelocityX.toDouble()).toFloat()
         } else {
@@ -343,7 +351,8 @@ class BrushMeshBuilder {
      */
     fun buildPredictedTail(
         predicted: StylusSample,
-        brush: BrushType
+        brush: BrushType,
+        tipScale: Float = 1.0f
     ): FloatArray {
         val prev = lastFootprint ?: return FloatArray(0)
         val dx = predicted.x - tipX
@@ -353,7 +362,7 @@ class BrushMeshBuilder {
         val clampedDist = min(dist, 12f)
         val scale = clampedDist / dist
         val angle = atan2(dy.toDouble(), dx.toDouble()).toFloat()
-        val r = computeRadius(predicted.pressure, predicted.velocityPxPerSec, brush) * 0.85f
+        val r = computeRadius(predicted.pressure, predicted.velocityPxPerSec, brush, tipScale) * 0.85f
         val next = prev.copy(
             x = tipX + dx * scale,
             y = tipY + dy * scale,
@@ -365,13 +374,21 @@ class BrushMeshBuilder {
         return buildRibbonStrip(listOf(prev, next))
     }
 
-    private fun computeRadius(pressure: Float, speedPxPerSec: Float, brush: BrushType): Float {
-        // Faster sweeps lift and slim the tip; conical power curve (p^1.22) keeps light strokes razor-fine
-        // while pressing down smoothly blooms the brush waist (提按粗细对比鲜明)
-        val speedSlim = 1f - (speedPxPerSec / 3400f).coerceIn(0f, 0.36f)
-        val pressCurve = pressure.coerceIn(0.02f, 1f).pow(1.22f)
-        val raw = brush.minRadiusPx + (brush.maxRadiusPx - brush.minRadiusPx) * pressCurve
-        return (raw * speedSlim).coerceIn(brush.minRadiusPx, brush.maxRadiusPx * 1.08f)
+    internal fun computeRadius(
+        pressure: Float,
+        speedPxPerSec: Float,
+        brush: BrushType,
+        tipScale: Float = 1.0f
+    ): Float {
+        // Balanced calligraphic response (p^0.92) scaled cleanly by user-selected tipScale [0.55..1.85]:
+        // light lift stays fine & crisp while medium/heavy press delivers rich substantial strokes.
+        val clampedScale = tipScale.coerceIn(0.55f, 1.85f)
+        val speedSlim = 1f - (speedPxPerSec / 3500f).coerceIn(0f, 0.33f)
+        val pressCurve = pressure.coerceIn(0.02f, 1f).pow(0.92f)
+        val scaledMin = brush.minRadiusPx * (0.65f + 0.35f * clampedScale)
+        val scaledMax = brush.maxRadiusPx * clampedScale
+        val raw = scaledMin + (scaledMax - scaledMin) * pressCurve
+        return (raw * speedSlim).coerceIn(scaledMin, scaledMax * 1.08f)
     }
 
     private fun buildFootprint(

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moyan.calligraphy.engine.BrushInkLoad
+import com.moyan.calligraphy.model.BrushTipPreset
 import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.InkColorPreset
 import com.moyan.calligraphy.ui.theme.IsOpenDark
@@ -38,9 +39,11 @@ import com.moyan.calligraphy.ui.theme.Open
 import com.moyan.calligraphy.ui.theme.OpenMedium
 import com.moyan.calligraphy.ui.theme.OpenNormal
 import com.moyan.calligraphy.ui.theme.OpenSemiBold
+import com.moyan.calligraphy.ui.theme.PillShape
 import com.moyan.calligraphy.ui.theme.RadiusCard
 import com.moyan.calligraphy.ui.theme.RadiusLg
 import com.moyan.calligraphy.ui.theme.RadiusMd
+import com.moyan.calligraphy.ui.theme.TnumStyle
 import com.moyan.calligraphy.ui.theme.openCard
 
 /**
@@ -52,7 +55,9 @@ fun BrushRackPanel(
     activeBrush: BrushType,
     brushLoads: Map<BrushType, BrushInkLoad>,
     inkColor: InkColorPreset,
+    brushTipScale: Float,
     onSelectBrush: (BrushType) -> Unit,
+    onOpenTipSize: () -> Unit,
     modifier: Modifier = Modifier,
     compactRowHeight: Boolean = false
 ) {
@@ -76,10 +81,17 @@ fun BrushRackPanel(
                 letterSpacing = (-0.2).sp
             )
             Text(
-                text = activeBrush.hairType,
-                color = t.muted,
+                text = "笔锋 ${BrushTipPreset.nearestLabel(brushTipScale)}",
+                color = t.ink,
                 fontSize = 10.sp,
-                fontWeight = OpenNormal
+                fontWeight = OpenMedium,
+                style = TnumStyle,
+                modifier = Modifier
+                    .clip(PillShape)
+                    .background(t.surface)
+                    .border(0.8.dp, t.borderStrong, PillShape)
+                    .clickable(onClick = onOpenTipSize)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
 
@@ -90,6 +102,7 @@ fun BrushRackPanel(
                 brush = brush,
                 load = load,
                 inkColor = inkColor,
+                tipScale = brushTipScale,
                 selected = selected,
                 compact = compactRowHeight,
                 onClick = { onSelectBrush(brush) },
@@ -239,6 +252,7 @@ private fun BrushRackItem(
     brush: BrushType,
     load: BrushInkLoad,
     inkColor: InkColorPreset,
+    tipScale: Float,
     selected: Boolean,
     compact: Boolean,
     onClick: () -> Unit,
@@ -310,7 +324,8 @@ private fun BrushRackItem(
                 val ferruleEndX = ferruleStartX + w * 0.11f
                 val shaftEndX = (w * 0.97f + shiftX).coerceAtMost(w - 2f)
 
-                val bristleHalfH = (h * 0.25f * scale).coerceIn(4f, h * 0.42f)
+                val bristleVisualScale = (0.76f + 0.24f * tipScale).coerceIn(0.84f, 1.24f)
+                val bristleHalfH = (h * 0.25f * scale * bristleVisualScale).coerceIn(4f, h * 0.44f)
                 val shaftHalfH = (h * 0.14f * scale).coerceIn(2.6f, h * 0.28f)
 
                 drawLine(

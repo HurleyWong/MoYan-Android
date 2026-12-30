@@ -3,6 +3,7 @@ package com.moyan.calligraphy.ui.components
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,10 +27,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +69,8 @@ import com.moyan.calligraphy.data.UpdateUiState
 import com.moyan.calligraphy.engine.ReplayUiState
 import com.moyan.calligraphy.model.AppThemeMode
 import com.moyan.calligraphy.model.ArtworkDocument
+import com.moyan.calligraphy.model.BrushTipPreset
+import com.moyan.calligraphy.model.BrushType
 import com.moyan.calligraphy.model.CalligraphyFontStyle
 import com.moyan.calligraphy.model.CopybookCategory
 import com.moyan.calligraphy.model.CopybookLibrary
@@ -91,7 +98,10 @@ import com.moyan.calligraphy.ui.theme.openCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 private fun adaptiveDialogWidthFraction(): Float {
@@ -187,10 +197,189 @@ private fun OpenDialogShell(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun BrushTipSizeControl(
+    activeBrush: BrushType,
+    activeInkColor: InkColorPreset,
+    paperType: PaperType,
+    brushTipScale: Float,
+    onBrushTipScaleChange: (Float) -> Unit
+) {
+    val t = Open
+    val clamped = brushTipScale.coerceIn(BrushTipPreset.MIN_SCALE, BrushTipPreset.MAX_SCALE)
+    val finePx = activeBrush.minRadiusPx * (0.65f + 0.35f * clamped) * 2f
+    val maxPx = activeBrush.maxRadiusPx * clamped * 2f
+    val paperBg = Color(paperType.baseColorRgb[0], paperType.baseColorRgb[1], paperType.baseColorRgb[2])
+    val inkCol = Color(activeInkColor.previewHex)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Live real-time calligraphic taper preview (细锋入笔 -> 饱满笔腹 -> 提笔出锋)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .clip(RadiusMd)
+                .background(paperBg)
+                .border(0.9.dp, t.borderStrong, RadiusMd)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val cy = h * 0.52f
+                val startX = w * 0.10f
+                val endX = w * 0.90f
+                val steps = 88
+                // Map canvas stroke radius proportionally so differences from 0.55x..1.85x are immediately clear
+                val previewMaxR = (activeBrush.maxRadiusPx * clamped * 0.38f).coerceIn(2.2f, h * 0.39f)
+                val previewMinR = (activeBrush.minRadiusPx * (0.65f + 0.35f * clamped) * 0.55f).coerceIn(0.8f, previewMaxR * 0.45f)
+
+                for (i in 0..steps) {
+                    val u = i.toFloat() / steps.toFloat()
+                    val x = startX + (endX - startX) * u
+                    val waveY = cy + sin(u * PI.toFloat() * 1.35f - 0.35f) * (h * 0.14f)
+                    // Authentic calligraphy envelope: fine tip entry -> full belly press -> sharp tapered exit
+                    val pressProfile = when {
+                        u < 0.16f -> (u / 0.16f) * (u / 0.16f) * 0.72f
+                        u < 0.68f -> 0.72f + 0.28f * sin(((u - 0.16f) / 0.52f) * PI.toFloat())
+                        else -> {
+                            val tail = (1f - u) / 0.32f
+                            tail * tail * 0.72f
+                        }
+                    }.coerceIn(0f, 1f)
+                    val r = previewMinR + (previewMaxR - previewMinR) * pressProfile
+                    drawCircle(
+                        color = inkCol.copy(alpha = 0.92f),
+                        radius = r,
+                        center = Offset(x, waveY)
+                    )
+                }
+            }
+            Text(
+                text = "${activeBrush.displayName} · ${(clamped * 100).roundToInt()}%（锋 ${"%.1f".format(finePx)} → 腹 ${maxPx.roundToInt()}px）",
+                color = if (paperType.hasGoldFlecks) Color(0xEEFFF5E2) else Color(0xAA2B241E),
+                fontSize = 10.sp,
+                fontWeight = OpenMedium,
+                style = TnumStyle,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+
+        // 5 Quick Calligraphy Thickness Presets
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BrushTipPreset.entries.forEach { preset ->
+                OpenSelectChip(
+                    title = preset.displayName,
+                    selected = abs(clamped - preset.scale) < 0.045f,
+                    onClick = { onBrushTipScaleChange(preset.scale) }
+                )
+            }
+        }
+
+        // Continuous Fine-Tune Slider with +/- 5% steppers
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(PillShape)
+                    .background(t.surface)
+                    .border(0.9.dp, t.borderStrong, PillShape)
+                    .clickable {
+                        onBrushTipScaleChange((clamped - 0.05f).coerceAtLeast(BrushTipPreset.MIN_SCALE))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = "调细笔锋", tint = t.ink, modifier = Modifier.size(15.dp))
+            }
+
+            Slider(
+                value = clamped,
+                onValueChange = onBrushTipScaleChange,
+                valueRange = BrushTipPreset.MIN_SCALE..BrushTipPreset.MAX_SCALE,
+                colors = SliderDefaults.colors(
+                    thumbColor = t.ink,
+                    activeTrackColor = t.ink,
+                    inactiveTrackColor = t.surfaceStrong
+                ),
+                modifier = Modifier.weight(1f)
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(PillShape)
+                    .background(t.surface)
+                    .border(0.9.dp, t.borderStrong, PillShape)
+                    .clickable {
+                        onBrushTipScaleChange((clamped + 0.05f).coerceAtMost(BrushTipPreset.MAX_SCALE))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "调粗笔锋", tint = t.ink, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BrushTipSizeDialog(
+    activeBrush: BrushType,
+    activeInkColor: InkColorPreset,
+    paperType: PaperType,
+    brushTipScale: Float,
+    onSelectBrush: (BrushType) -> Unit,
+    onBrushTipScaleChange: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    OpenDialogShell(
+        title = "笔锋粗细调节",
+        subtitle = "实时缩放当前毛笔的锋尖与笔腹粗细，自动记忆保存",
+        onDismiss = onDismiss
+    ) {
+        OpenGroup("选择毛笔") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BrushType.entries.forEach { brush ->
+                    OpenSelectChip(
+                        title = brush.displayName,
+                        subtitle = brush.subtitle,
+                        selected = brush == activeBrush,
+                        onClick = { onSelectBrush(brush) }
+                    )
+                }
+            }
+        }
+
+        OpenGroup("笔锋粗细预览与调节") {
+            BrushTipSizeControl(
+                activeBrush = activeBrush,
+                activeInkColor = activeInkColor,
+                paperType = paperType,
+                brushTipScale = brushTipScale,
+                onBrushTipScaleChange = onBrushTipScaleChange
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun StudioSettingsDialog(
     config: DeskUiConfig,
+    activeBrush: BrushType,
     activeInkColor: InkColorPreset,
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onBrushTipScaleChange: (Float) -> Unit,
     onSelectPaper: (PaperType) -> Unit,
     onSelectPaperFormat: (PaperFormat) -> Unit,
     onSelectGrid: (GridStyle) -> Unit,
@@ -203,9 +392,19 @@ fun StudioSettingsDialog(
 ) {
     OpenDialogShell(
         title = "纸墨案头设置",
-        subtitle = "OpenUI 极简外观 · 宣纸物理与手写笔调校",
+        subtitle = "OpenUI 极简外观 · 笔锋粗细、宣纸物理与手写笔调校",
         onDismiss = onDismiss
     ) {
+        OpenGroup("笔锋粗细") {
+            BrushTipSizeControl(
+                activeBrush = activeBrush,
+                activeInkColor = activeInkColor,
+                paperType = config.paperType,
+                brushTipScale = config.brushTipScale,
+                onBrushTipScaleChange = onBrushTipScaleChange
+            )
+        }
+
         OpenGroup("外观主题与案面") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
