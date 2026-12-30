@@ -808,12 +808,7 @@ fun AppUpdateDialog(
                             }
                             Text(rel.displayTitle, color = t.ink, fontSize = 14.sp, fontWeight = OpenSemiBold)
                             if (rel.releaseNotes.isNotBlank()) {
-                                Text(
-                                    text = rel.releaseNotes.take(460),
-                                    color = t.muted,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 17.sp
-                                )
+                                OpenMarkdownView(markdown = rel.releaseNotes)
                             }
                         }
                         if (state.status == UpdateStatus.DOWNLOADING) {

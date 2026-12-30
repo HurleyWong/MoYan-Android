@@ -186,8 +186,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
             recordingSamples.add(
                 RecordedSample(sample.x, sample.y, sample.pressure, sample.tilt, sample.orientation, 0)
             )
+            // Single source of truth: stamps render directly into fixed+wet FBOs on the same VSYNC frame,
+            // eliminating the liveRibbon overlay jump when lifting the stylus!
             paperRenderer.enqueueStamps(step.stamps)
-            paperRenderer.appendLiveRibbon(step.ribbonVertices)
         }
     }
 
@@ -204,9 +205,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application),
                     RecordedSample(sample.x, sample.y, sample.pressure, sample.tilt, sample.orientation, dtMs)
                 )
                 paperRenderer.enqueueStamps(step.stamps)
-                if (step.ribbonVertices.isNotEmpty()) {
-                    paperRenderer.appendLiveRibbon(step.ribbonVertices)
-                }
             }
         }
         if (strokeMarkedPaper && predicted != null) {

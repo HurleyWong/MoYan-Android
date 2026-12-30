@@ -491,13 +491,9 @@ class PaperGLRenderer(
     }
 
     private fun flushStampsToWetFbo(stamps: List<BrushFootprint>) {
+        val fixed = fixedInkFbo ?: return
         val wet = wetFboA ?: return
         val paperTex = paperFiberFbo ?: return
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, wet.fboId)
-        GLES30.glViewport(0, 0, wet.width, wet.height)
-        GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
 
         GLES30.glUseProgram(progBrushStamp)
         GLES30.glUniform2f(
@@ -505,11 +501,15 @@ class PaperGLRenderer(
             canvasWidth.toFloat(),
             canvasHeight.toFloat()
         )
+        GLES30.glUniform1f(
+            GLES30.glGetUniformLocation(progBrushStamp, "uBleedStrength"),
+            paperType.bleedStrength
+        )
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, paperTex.texId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(progBrushStamp, "uPaperFiberTex"), 0)
 
-        // Pack stamp instance data
+        // Pack stamp instance data once, shared by both fixed-core and wet-halo instanced passes
         stampInstanceBuffer.clear()
         val count = min(stamps.size, MAX_STAMPS_PER_BATCH)
         for (i in 0 until count) {
@@ -556,7 +556,27 @@ class PaperGLRenderer(
         GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, strideBytes, 32)
         GLES30.glVertexAttribDivisor(3, 1)
 
+        val locTarget = GLES30.glGetUniformLocation(progBrushStamp, "uDepositTarget")
+        GLES30.glEnable(GLES30.GL_BLEND)
+
+        // Pass A: Direct crisp core fixation into fixedInkFbo (additive) — 100% WYSIWYG locked stroke!
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fixed.fboId)
+        GLES30.glViewport(0, 0, fixed.width, fixed.height)
+        GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+        GLES30.glUniform1i(locTarget, 0)
         GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, count)
+
+        // Pass B: Bounded delicate wet capillary halo into wetFboA (GL_MAX prevents post-lift bloat!)
+        if (paperType.bleedStrength > 0.05f) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, wet.fboId)
+            GLES30.glViewport(0, 0, wet.width, wet.height)
+            GLES30.glBlendEquation(GLES30.GL_MAX)
+            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+            GLES30.glUniform1i(locTarget, 1)
+            GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, count)
+            GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
+        }
 
         GLES30.glVertexAttribDivisor(1, 0)
         GLES30.glVertexAttribDivisor(2, 0)
@@ -568,8 +588,10 @@ class PaperGLRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
-        // Keep capillary simulation active long enough for 生宣 bleeding & drying to complete
-        wetActiveFrames = max(wetActiveFrames, (260 * (1.25f - paperType.evaporationRate * 0.65f)).toInt())
+        // Compact capillary settle window (~0.35s) gives delicate organic fiber feathering without post-lift mutation
+        if (paperType.bleedStrength > 0.05f) {
+            wetActiveFrames = max(wetActiveFrames, (48 * (1.15f - paperType.evaporationRate * 0.45f)).toInt())
+        }
         needsComposite = true
     }
 

@@ -185,7 +185,7 @@ class StylusInputSampler(
                 }
 
                 activePointerId = event.getPointerId(idx)
-                syntheticDwellPressure = 0.36f
+                syntheticDwellPressure = 0.28f
                 prevVelocityX = 0f
                 prevVelocityY = 0f
 
@@ -434,13 +434,13 @@ class StylusInputSampler(
      */
     private fun synthesizeFingerPressure(speedPxPerSec: Float, dtSec: Float): Float {
         val target = when {
-            speedPxPerSec < 85f -> 0.84f
-            speedPxPerSec < 450f -> 0.62f - (speedPxPerSec - 85f) / 1100f
-            else -> (0.34f - (speedPxPerSec - 450f) / 4800f).coerceAtLeast(0.14f)
+            speedPxPerSec < 75f -> 0.72f
+            speedPxPerSec < 420f -> 0.48f - (speedPxPerSec - 75f) / 1150f
+            else -> (0.24f - (speedPxPerSec - 420f) / 5200f).coerceAtLeast(0.10f)
         }
         val blend = min(1f, dtSec * 12f)
         syntheticDwellPressure += (target - syntheticDwellPressure) * blend
-        return syntheticDwellPressure.coerceIn(0.12f, 0.92f)
+        return syntheticDwellPressure.coerceIn(0.10f, 0.84f)
     }
 
     /**
@@ -449,10 +449,10 @@ class StylusInputSampler(
      */
     private fun predictNextFrame(current: StylusSample): StylusSample? {
         val speed = hypot(prevVelocityX, prevVelocityY)
-        if (speed < 45f) return null
-        val lookaheadSec = 0.0072f // ~1 frame at 144Hz
-        val predDx = (prevVelocityX * lookaheadSec).coerceIn(-22f, 22f)
-        val predDy = (prevVelocityY * lookaheadSec).coerceIn(-22f, 22f)
+        if (speed < 55f) return null
+        val lookaheadSec = 0.0068f // ~1 frame at 144Hz
+        val predDx = (prevVelocityX * lookaheadSec).coerceIn(-12f, 12f)
+        val predDy = (prevVelocityY * lookaheadSec).coerceIn(-12f, 12f)
         return current.copy(
             x = current.x + predDx,
             y = current.y + predDy,

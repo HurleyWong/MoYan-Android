@@ -18,7 +18,7 @@ enum class InkPhase(val label: String, val hint: String) {
     DRY("干笔", "请先研墨或移至砚池蘸墨"),
     GRINDING("研墨", "顺势轻研，墨色渐浓"),
     DIPPING("蘸墨", "笔锋浸入墨池，饱蓄墨汁"),
-    WIPING("逼墨", "轻刮砚沿，收拢余墨顺锋"),
+    WIPING("点墨", "砚边轻点或轻刮逼墨，收拢余墨顺锋"),
     LOADED("蓄墨", "笔润墨饱，可落纸挥毫"),
     WRITING("落笔", "行笔提按，墨随锋转"),
     RINSING("洗笔", "水中涮动，涤净余墨")
@@ -243,7 +243,49 @@ class InkStateMachine(
     }
 
     /**
-     * Step 3 (逼墨): Scraping the brush against the sloped inkstone rim removes excess surface
+     * Step 3a (砚边轻点 / 掭笔点墨): Gently tapping the dipped brush anywhere around the
+     * Duan inkstone perimeter or bevel lip releases a glossy droplet of excess ink and
+     * gathers the bristles into a fine tapered tip without starving the ink reservoir.
+     */
+    fun onDabOnRim(pressure: Float): WipeFeedback {
+        var feedback = WipeFeedback(0f, 0f)
+        commit { cur ->
+            val brush = cur.activeBrush
+            val load = cur.currentBrushLoad
+            if (load.isDry) {
+                feedback = WipeFeedback(0f, 0f)
+                return@commit cur
+            }
+            val pFactor = 0.65f + 0.55f * pressure.coerceIn(0.1f, 1f)
+            val strippedExcess = (load.excessInk * min(0.55f, 0.42f * pFactor))
+            // Keep tipInk rich (>= 0.84) while letting each rim dab leave a realistic glossy ink drop
+            val strippedTip = if (load.tipInk > 0.85f) (load.tipInk - 0.85f) * 0.35f * pFactor else 0f
+            val strippedWater = load.waterLoad * min(0.10f, 0.07f * pFactor)
+
+            val updated = load.copy(
+                tipInk = (load.tipInk - strippedTip).coerceIn(0f, 1f),
+                excessInk = (load.excessInk - strippedExcess).coerceIn(0f, 1f),
+                waterLoad = (load.waterLoad - strippedWater).coerceIn(0.32f, 1f)
+            )
+            // Always produce a visible glossy ink bead whenever the brush carries usable ink
+            val droplet = (0.32f + strippedExcess * 1.15f + load.tipInk * 0.28f).coerceIn(0.28f, 1f)
+            feedback = WipeFeedback(
+                depositedRimInk = droplet,
+                remainingExcess = updated.excessInk
+            )
+            val nextMap = cur.brushLoads.toMutableMap().apply { put(brush, updated) }
+            cur.copy(
+                phase = InkPhase.WIPING,
+                brushLoads = nextMap,
+                inkstoneRimFilm = (cur.inkstoneRimFilm + droplet * 0.65f).coerceIn(0f, 1f),
+                inkstonePoolVolume = (cur.inkstonePoolVolume + strippedExcess * 0.012f).coerceAtMost(1f)
+            )
+        }
+        return feedback
+    }
+
+    /**
+     * Step 3b (逼墨): Scraping the brush against the sloped inkstone rim removes excess surface
      * ink and shapes a crisp tapered point WITHOUT emptying the internal tip/belly reservoir.
      */
     fun onWipeOnRim(distancePx: Float, pressure: Float, dtSec: Float): WipeFeedback {
@@ -335,12 +377,12 @@ class InkStateMachine(
                 return@commit cur.copy(phase = InkPhase.DRY, dryWarningEventId = warnId)
             }
 
-            // Realistic calligraphy ink budget:
+            // Realistic calligraphy ink budget calibrated for refined fine-tip brush radii:
             // One full dip writes ~2.5-3.5 Chinese characters (~13-18 strokes on raw Xuan,
             // ~3.5-5 characters on semi/sized Xuan), progressing naturally from lush wet ink
             // -> balanced dark -> expressive dry-brush 飞白 -> DRY.
-            val effectiveWidthPx = 12f + max(4f, strokeWidthPx) * 0.75f
-            val sweptAreaNorm = (distancePx * effectiveWidthPx) / (76_000f * brush.inkCapacity)
+            val effectiveWidthPx = 10f + max(2f, strokeWidthPx) * 0.85f
+            val sweptAreaNorm = (distancePx * effectiveWidthPx) / (52_000f * brush.inkCapacity)
             val consumption = sweptAreaNorm * paper.absorbency * (0.68f + 0.48f * pressure)
 
             // Speed reduces transfer time per millimeter -> encourages crisp 飞白 when ink gets low

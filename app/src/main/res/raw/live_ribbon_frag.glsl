@@ -41,7 +41,7 @@ void main() {
     vec3 trans = exp(-absorb * uInkAbsorptionRgb);
     vec3 previewColor = uPaperBaseRgb * trans;
 
-    // Premultiply-free blend with subtle wet gloss
-    float opacity = clamp(1.0 - (trans.r + trans.g + trans.b) / 3.0, 0.0, 0.96);
-    fragColor = vec4(previewColor, opacity * 0.85);
+    // Soft 1-frame lookahead tip opacity so it merges seamlessly when the real stamp lands 7ms later
+    float opacity = clamp(1.0 - (trans.r + trans.g + trans.b) / 3.0, 0.0, 0.88);
+    fragColor = vec4(previewColor, opacity * 0.58);
 }

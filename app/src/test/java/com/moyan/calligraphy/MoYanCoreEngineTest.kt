@@ -20,6 +20,8 @@ import com.moyan.calligraphy.render.PaperViewportMath
 import com.moyan.calligraphy.ui.DeskFormFactor
 import com.moyan.calligraphy.ui.DevicePostureClassifier
 import com.moyan.calligraphy.ui.FoldPostureInfo
+import com.moyan.calligraphy.ui.components.MarkdownBlock
+import com.moyan.calligraphy.ui.components.SimpleMarkdownParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,37 +56,42 @@ class MoYanCoreEngineTest {
         assertTrue(afterDip.bellyInk > 0.50f)
         assertTrue(afterDip.excessInk > 0.25f)
 
-        // 4. WIPING (逼墨) removes excess ink and coats rim film
+        // 4. RIM DAB (轻点点墨) & WIPING (逼墨) remove excess ink and coat rim film
+        val dab = fsm.onDabOnRim(pressure = 0.65f)
+        assertEquals(InkPhase.WIPING, fsm.snapshot().phase)
+        assertTrue(dab.depositedRimInk >= 0.28f)
+        assertTrue(fsm.snapshot().currentBrushLoad.excessInk < afterDip.excessInk)
+        assertTrue(fsm.snapshot().inkstoneRimFilm > 0.15f)
+
+        val beforeWipeExcess = fsm.snapshot().currentBrushLoad.excessInk
         val wipe = fsm.onWipeOnRim(distancePx = 120f, pressure = 0.7f, dtSec = 0.06f)
         assertEquals(InkPhase.WIPING, fsm.snapshot().phase)
-        assertTrue(wipe.depositedRimInk > 0.05f)
-        assertTrue(fsm.snapshot().currentBrushLoad.excessInk < afterDip.excessInk)
-        assertTrue(fsm.snapshot().inkstoneRimFilm > 0.04f)
+        assertTrue(wipe.depositedRimInk > 0.02f)
+        assertTrue(fsm.snapshot().currentBrushLoad.excessInk < beforeWipeExcess)
 
         // Release settles to LOADED
         fsm.onInteractionEnd()
         assertEquals(InkPhase.LOADED, fsm.snapshot().phase)
 
-        // 5. WRITING: realistic calligraphy longevity — 1 full dip writes ~2-3.5 characters
-        // (~12-18 normal strokes on raw Xuan) before running dry, neither starving after 1 stroke
-        // nor lasting endlessly without dry-brush flying-white (飞白)
-        val initialStroke = fsm.onStrokeStep(30f, 28f, 0.7f, 220f, PaperType.RAW_XUAN)
+        // 5. WRITING: realistic calligraphy longevity with refined fine-tip widths —
+        // 1 full dip writes ~2-3.5 characters (~12-18 strokes on raw Xuan) before running dry
+        val initialStroke = fsm.onStrokeStep(30f, 18f, 0.7f, 220f, PaperType.RAW_XUAN)
         assertTrue(initialStroke.canMarkPaper)
         assertEquals(InkPhase.WRITING, fsm.snapshot().phase)
         assertTrue(initialStroke.pigmentDensity > 0.35f)
 
         // Simulate 10 normal 180px strokes (~1,800px = ~2 full grid characters): MUST still have ink!
         repeat(10) {
-            val midOut = fsm.onStrokeStep(180f, 42f, 0.60f, 450f, PaperType.RAW_XUAN)
+            val midOut = fsm.onStrokeStep(180f, 22f, 0.58f, 450f, PaperType.RAW_XUAN)
             assertTrue("Brush should NOT run out of ink after only 1-2 characters", midOut.canMarkPaper)
         }
         assertFalse("Brush should remain loaded after ~2 characters", fsm.snapshot().currentBrushLoad.isDry)
 
-        // Continuing another ~14 strokes (~4,300px total) MUST naturally build 飞白 and genuinely run dry
+        // Continuing another ~14 strokes MUST naturally build 飞白 and genuinely run dry
         var lastOut = initialStroke
         var ranDryStep = -1
         for (i in 1..20) {
-            val step = fsm.onStrokeStep(180f, 44f, 0.68f, 1400f, PaperType.RAW_XUAN)
+            val step = fsm.onStrokeStep(180f, 24f, 0.68f, 1400f, PaperType.RAW_XUAN)
             if (step.canMarkPaper) {
                 lastOut = step
             } else if (ranDryStep == -1) {
@@ -298,5 +305,41 @@ class MoYanCoreEngineTest {
         }
         // Ensure all 3 genuine brush calligraphy fonts are mapped cleanly
         assertEquals(3, CalligraphyFontStyle.entries.size)
+    }
+
+    @Test
+    fun simpleMarkdownParser_parsesReleaseNotesCleanly() {
+        val md = """
+            ## 墨研 MoYan v0.3.2
+            ### 更新内容
+            1. **渲染一致**：修复落笔与提笔后的字迹差异。
+               - 使用 `fixedInkFbo` 锁定清晰笔锋
+            - 查看 [GitHub 发布页](https://github.com/HurleyWong/MoYan-Android)
+            ---
+            > 提示：支持应用内镜像覆盖升级
+        """.trimIndent()
+
+        val blocks = SimpleMarkdownParser.parseBlocks(md)
+        assertEquals(7, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlock.Heading && (blocks[0] as MarkdownBlock.Heading).level == 2)
+        assertTrue(blocks[1] is MarkdownBlock.Heading && (blocks[1] as MarkdownBlock.Heading).level == 3)
+        assertTrue(blocks[2] is MarkdownBlock.OrderedItem)
+        assertTrue(blocks[3] is MarkdownBlock.BulletItem && (blocks[3] as MarkdownBlock.BulletItem).indentLevel == 1)
+        assertTrue(blocks[4] is MarkdownBlock.BulletItem)
+        assertTrue(blocks[5] is MarkdownBlock.Divider)
+        assertTrue(blocks[6] is MarkdownBlock.Quote)
+
+        assertEquals(
+            "渲染一致：修复落笔与提笔后的字迹差异。",
+            SimpleMarkdownParser.stripInlineSyntax((blocks[2] as MarkdownBlock.OrderedItem).text)
+        )
+        assertEquals(
+            "使用 fixedInkFbo 锁定清晰笔锋",
+            SimpleMarkdownParser.stripInlineSyntax((blocks[3] as MarkdownBlock.BulletItem).text)
+        )
+        assertEquals(
+            "查看 GitHub 发布页",
+            SimpleMarkdownParser.stripInlineSyntax((blocks[4] as MarkdownBlock.BulletItem).text)
+        )
     }
 }

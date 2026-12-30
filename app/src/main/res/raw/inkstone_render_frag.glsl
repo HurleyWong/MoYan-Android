@@ -130,20 +130,37 @@ void main() {
 
     vec4 sim = texture(uStateTex, clamp(isoUv, vec2(0.0), vec2(1.0)));
 
-    // 1. Glossy wet ink film & trickling rivulets on 砚堂 / 池沿 (研墨润泽 + 逼墨挂壁回流)
+    // 1. Glossy 3D Ink Beads on Full Duan Rim & Trickling Rivulets on 砚堂 / 池沿 (周边点墨 + 研墨 + 逼墨回流)
     float film = sim.a;
-    if (cSdf < 0.005 && pSdf >= -0.012 && film > 0.015) {
+    float freshPulse = sim.r;
+    if (oSdf < -0.004 && pSdf >= -0.012 && film > 0.010) {
         float aL = texture(uStateTex, isoUv - vec2(uTexelSize.x, 0.0)).a;
         float aR = texture(uStateTex, isoUv + vec2(uTexelSize.x, 0.0)).a;
         float aD = texture(uStateTex, isoUv - vec2(0.0, uTexelSize.y)).a;
         float aU = texture(uStateTex, isoUv + vec2(0.0, uTexelSize.y)).a;
-        vec3 filmNormal = normalize(vec3((aL - aR) * 3.8, (aD - aU) * 3.8, 1.0));
-        vec3 halfVec = normalize(vec3(-0.42, 0.56, 1.0));
-        float wetSpec = pow(max(0.0, dot(filmNormal, halfVec)), 40.0);
 
-        float filmMask = smoothstep(0.015, 0.22, film);
-        vec3 wetInkRgb = mix(vec3(0.04, 0.04, 0.05), uInkTintRgb * 0.11, uPoolConcentration);
-        color = mix(color, wetInkRgb, filmMask * 0.88) + vec3(0.45, 0.47, 0.52) * wetSpec * filmMask;
+        // Analytical 3D domed meniscus normal of the liquid ink droplet sitting on the stone
+        vec3 filmNormal = normalize(vec3((aL - aR) * 5.2, (aD - aU) * 5.2, 1.0));
+        vec3 halfVecMain = normalize(vec3(-0.44, 0.56, 1.0));
+        vec3 halfVecSoft = normalize(vec3(0.32, 0.42, 1.0));
+        float wetSpecSharp = pow(max(0.0001, dot(filmNormal, halfVecMain)), 68.0);
+        float wetSpecBroad = pow(max(0.0001, dot(filmNormal, halfVecSoft)), 16.0);
+        float rimFresnel = clamp(1.0 - filmNormal.z, 0.0, 1.0);
+
+        float filmMask = smoothstep(0.010, 0.16, film);
+        // Subtle dark contact meniscus shadow around droplet perimeter gives 3D relief
+        float meniscusEdge = smoothstep(0.010, 0.075, film) * smoothstep(0.24, 0.075, film);
+        vec3 wetInkDeep = mix(vec3(0.018, 0.020, 0.025), uInkTintRgb * 0.10, 0.45);
+        vec3 wetInkThin = mix(duanBorder * 0.42, wetInkDeep, smoothstep(0.04, 0.36, film));
+        vec3 inkBody = mix(wetInkThin, wetInkDeep, smoothstep(0.18, 0.65, film));
+
+        color = mix(color, inkBody, filmMask * 0.93);
+        color *= (1.0 - meniscusEdge * 0.24);
+        // Studio skylight glint + fresh-dab subtle liquid shimmer
+        float glintBoost = 1.0 + freshPulse * 0.55;
+        color += vec3(0.70, 0.72, 0.78) * wetSpecSharp * filmMask * glintBoost;
+        color += vec3(0.22, 0.24, 0.28) * wetSpecBroad * filmMask * 0.42;
+        color += vec3(0.18, 0.20, 0.24) * rimFresnel * filmMask * 0.70;
     }
 
     // 2. Sunken Upper Rectangular Ink Pool (墨池) with Live Ripple Normals & Fresnel Sheen

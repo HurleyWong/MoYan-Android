@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,12 +39,177 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moyan.calligraphy.model.CalligraphyFontStyle
+import com.moyan.calligraphy.model.InkColorPreset
 import com.moyan.calligraphy.render.CopybookRasterizer
 import com.moyan.calligraphy.ui.theme.Open
 import com.moyan.calligraphy.ui.theme.OpenSemiBold
 import com.moyan.calligraphy.ui.theme.PillShape
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
+
+data class InkDabAnimationEvent(
+    val id: Long,
+    val fracX: Float,
+    val fracY: Float,
+    val isPoolDip: Boolean,
+    val strength: Float,
+    val startNanos: Long
+)
+
+/**
+ * Synchronized 144Hz tactile animation overlay for 蘸墨 (pool dip) and 端砚周边轻点点墨 (rim dab):
+ * - On rim dab: animates a slender pointed brush-tip kissing the stone rim, blooming a delicate
+ *   glossy meniscus ring and studio skylight glint while the GPU shader deposits a 3D ink bead.
+ * - On pool dip: animates concentric glossy ink-surface rings synchronized with shallow-water waves.
+ */
+@Composable
+fun InkstoneDabAnimationOverlay(
+    events: List<InkDabAnimationEvent>,
+    inkColor: InkColorPreset,
+    onPruneExpired: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (events.isEmpty()) return
+
+    var nowNanos by remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(events.size, events.lastOrNull()?.id) {
+        val durationNs = 520_000_000L
+        while (true) {
+            withFrameNanos { frameNs ->
+                nowNanos = frameNs
+            }
+            val latestStart = events.maxOfOrNull { it.startNanos } ?: break
+            if (nowNanos - latestStart > durationNs) {
+                onPruneExpired(nowNanos - durationNs)
+                break
+            }
+        }
+    }
+
+    val inkBase = Color(inkColor.previewHex)
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val baseUnit = min(w, h)
+
+        for (ev in events) {
+            val elapsedSec = ((nowNanos - ev.startNanos) / 1_000_000_000.0).toFloat()
+            val durationSec = if (ev.isPoolDip) 0.46f else 0.48f
+            if (elapsedSec < -0.05f || elapsedSec > durationSec) continue
+
+            val t = (elapsedSec.coerceAtLeast(0f) / durationSec).coerceIn(0f, 1f)
+            val easeOut = 1f - (1f - t) * (1f - t) * (1f - t)
+            val cx = ev.fracX * w
+            val cy = ev.fracY * h
+
+            if (ev.isPoolDip) {
+                // Concentric liquid ink-pool dipping sheen rings
+                val r1 = baseUnit * (0.045f + 0.16f * easeOut)
+                val r2 = baseUnit * (0.025f + 0.105f * easeOut)
+                val alpha = (1f - t) * (1f - t) * 0.55f
+                drawCircle(
+                    color = Color(0xFFD8DEE8).copy(alpha = alpha),
+                    radius = r1,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.4f)
+                )
+                drawCircle(
+                    color = Color(0xFFEEF2F8).copy(alpha = alpha * 0.65f),
+                    radius = r2,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 0.9f)
+                )
+            } else {
+                // 端砚周边轻点点墨 (Rim Dab Animation):
+                // 1. Expanding glossy ink-meniscus halo synced with GPU 3D droplet bloom
+                val ringRadius = baseUnit * (0.032f + 0.125f * easeOut) * (0.85f + 0.25f * ev.strength)
+                val ringAlpha = (1f - t) * (1f - t) * 0.62f
+                drawCircle(
+                    color = inkBase.copy(alpha = ringAlpha * 0.85f),
+                    radius = ringRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.8f * (1f - t * 0.5f))
+                )
+                drawCircle(
+                    color = Color(0xFFEAF0F8).copy(alpha = ringAlpha * 0.60f),
+                    radius = ringRadius * 0.72f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 0.95f)
+                )
+
+                // 2. Glossy ink-kiss center flash & studio specular highlight on impact
+                val kissAlpha = (1f - (t / 0.55f).coerceIn(0f, 1f)) * 0.75f
+                if (kissAlpha > 0.01f) {
+                    val dropR = baseUnit * (0.034f + 0.028f * easeOut) * (0.85f + 0.22f * ev.strength)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                inkBase.copy(alpha = kissAlpha * 0.82f),
+                                inkBase.copy(alpha = kissAlpha * 0.25f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = dropR
+                        ),
+                        radius = dropR,
+                        center = Offset(cx, cy)
+                    )
+                    // Specular overhead skylight pinpoint glint on fresh ink bead
+                    drawCircle(
+                        color = Color.White.copy(alpha = kissAlpha * 0.72f),
+                        radius = (dropR * 0.22f).coerceIn(1.2f, 3.2f),
+                        center = Offset(cx - dropR * 0.26f, cy - dropR * 0.28f)
+                    )
+                }
+
+                // 3. Delicate tapered calligraphy brush-tip shadow dipping down & lifting smoothly
+                val tipPhase = (t / 0.72f).coerceIn(0f, 1f)
+                val tipAlpha = if (tipPhase < 0.25f) {
+                    (tipPhase / 0.25f) * 0.72f
+                } else {
+                    (1f - (tipPhase - 0.25f) / 0.75f) * 0.72f
+                }
+                if (tipAlpha > 0.01f) {
+                    // Dip down softly on contact, then gently lift away along upper-right pen angle
+                    val liftDist = baseUnit * 0.11f * (1f - sin(tipPhase * Math.PI).toFloat().coerceIn(0f, 1f))
+                    val tipX = cx + liftDist * 0.55f
+                    val tipY = cy - liftDist * 0.85f
+                    val tipLen = baseUnit * 0.135f
+                    val tipHalfW = baseUnit * 0.032f
+
+                    rotate(degrees = 32f, pivot = Offset(tipX, tipY)) {
+                        val brushTip = Path().apply {
+                            moveTo(tipX, tipY)
+                            cubicTo(
+                                tipX - tipHalfW, tipY - tipLen * 0.42f,
+                                tipX - tipHalfW * 0.85f, tipY - tipLen * 0.86f,
+                                tipX, tipY - tipLen
+                            )
+                            cubicTo(
+                                tipX + tipHalfW * 0.85f, tipY - tipLen * 0.86f,
+                                tipX + tipHalfW, tipY - tipLen * 0.42f,
+                                tipX, tipY
+                            )
+                            close()
+                        }
+                        drawPath(
+                            path = brushTip,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF4B423A).copy(alpha = tipAlpha * 0.45f),
+                                    inkBase.copy(alpha = tipAlpha * 0.92f)
+                                ),
+                                startY = tipY - tipLen,
+                                endY = tipY
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Museum-grade 3D top-down oblique Huizhou Pine-Soot Inkstick (徽墨 · 八角委角古松烟墨锭).

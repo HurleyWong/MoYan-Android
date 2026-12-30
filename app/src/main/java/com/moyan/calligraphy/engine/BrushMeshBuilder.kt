@@ -8,8 +8,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Single physical brush contact footprint along a stroke.
@@ -99,7 +99,7 @@ class BrushMeshBuilder {
         historyX[0] = tipX
         historyY[0] = tipY
 
-        val initRadius = computeRadius(sample.pressure, 0f, brush) * 0.72f
+        val initRadius = computeRadius(sample.pressure, 0f, brush) * 0.56f
         smoothedRadius = initRadius
         smoothedAngle = sample.orientation
 
@@ -219,9 +219,9 @@ class BrushMeshBuilder {
         val targetRadius = computeRadius(sample.pressure, sample.velocityPxPerSec, brush)
         val prevRadius = smoothedRadius
 
-        // Dense sub-stepping keeps capillary stamps seamlessly continuous even on fast sweeps
-        val stepSpacing = max(1.3f, min(prevRadius, targetRadius) * 0.22f)
-        val steps = max(1, min(48, (tipDist / stepSpacing).toInt() + 1))
+        // Dense sub-stepping keeps fine hairlines & fast sweeps seamlessly continuous
+        val stepSpacing = max(0.85f, min(prevRadius, targetRadius) * 0.22f)
+        val steps = max(1, min(56, (tipDist / stepSpacing).toInt() + 1))
 
         val stamps = ArrayList<BrushFootprint>(steps)
         val ribbonPoints = ArrayList<BrushFootprint>(steps + 1)
@@ -277,14 +277,15 @@ class BrushMeshBuilder {
         strokeActive = false
 
         val speed = hypot(lastVelocityX, lastVelocityY)
-        val tailLen = min(brush.bristleLengthPx * 0.9f, max(3f, speed * 1.45f))
+        // Refined, faithful exit taper (锋芒收笔): stays tightly anchored to actual lift point
+        val tailLen = min(brush.bristleLengthPx * 0.34f, max(1.5f, speed * 0.45f))
         val dirAngle = if (speed > 0.5f) {
             atan2(lastVelocityY.toDouble(), lastVelocityX.toDouble()).toFloat()
         } else {
             smoothedAngle
         }
 
-        val tailSteps = 6
+        val tailSteps = 5
         val stamps = ArrayList<BrushFootprint>(tailSteps)
         val ribbonPoints = ArrayList<BrushFootprint>(tailSteps + 1)
         lastFootprint?.let { ribbonPoints.add(it) }
@@ -299,7 +300,7 @@ class BrushMeshBuilder {
             val t = i.toFloat() / tailSteps.toFloat()
             // Cubic ease-out taper produces razor-sharp brush exit tip (锋芒收笔)
             val taper = (1f - t) * (1f - t)
-            val radius = max(0.7f, startRadius * taper)
+            val radius = max(0.55f, startRadius * taper)
             val px = startX + dirX * tailLen * t
             val py = startY + dirY * tailLen * t
             val stepDist = tailLen / tailSteps
@@ -347,26 +348,30 @@ class BrushMeshBuilder {
         val prev = lastFootprint ?: return FloatArray(0)
         val dx = predicted.x - tipX
         val dy = predicted.y - tipY
-        if (hypot(dx, dy) < 1f) return FloatArray(0)
+        val dist = hypot(dx, dy)
+        if (dist < 1f) return FloatArray(0)
+        val clampedDist = min(dist, 12f)
+        val scale = clampedDist / dist
         val angle = atan2(dy.toDouble(), dx.toDouble()).toFloat()
-        val r = computeRadius(predicted.pressure, predicted.velocityPxPerSec, brush)
+        val r = computeRadius(predicted.pressure, predicted.velocityPxPerSec, brush) * 0.85f
         val next = prev.copy(
-            x = predicted.x,
-            y = predicted.y,
+            x = tipX + dx * scale,
+            y = tipY + dy * scale,
             radiusMajor = r,
             radiusMinor = r * 0.78f,
             angleRad = angle,
-            arcLengthPx = totalArcLength + hypot(dx, dy)
+            arcLengthPx = totalArcLength + clampedDist
         )
         return buildRibbonStrip(listOf(prev, next))
     }
 
     private fun computeRadius(pressure: Float, speedPxPerSec: Float, brush: BrushType): Float {
-        // Faster strokes gently slim down the brush contact waist
-        val speedSlim = 1f - (speedPxPerSec / 3600f).coerceIn(0f, 0.32f)
-        val pressCurve = sqrt(pressure.coerceIn(0.02f, 1f))
+        // Faster sweeps lift and slim the tip; conical power curve (p^1.22) keeps light strokes razor-fine
+        // while pressing down smoothly blooms the brush waist (提按粗细对比鲜明)
+        val speedSlim = 1f - (speedPxPerSec / 3400f).coerceIn(0f, 0.36f)
+        val pressCurve = pressure.coerceIn(0.02f, 1f).pow(1.22f)
         val raw = brush.minRadiusPx + (brush.maxRadiusPx - brush.minRadiusPx) * pressCurve
-        return (raw * speedSlim).coerceIn(brush.minRadiusPx, brush.maxRadiusPx * 1.15f)
+        return (raw * speedSlim).coerceIn(brush.minRadiusPx, brush.maxRadiusPx * 1.08f)
     }
 
     private fun buildFootprint(

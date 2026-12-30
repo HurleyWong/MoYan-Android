@@ -71,6 +71,9 @@ class DynamicVesselView(
     @Volatile private var touchVelY = 0f
     @Volatile private var touchPressure = 0.6f
     @Volatile private var pendingRimDeposit = 0f
+    @Volatile private var pendingDabPulse = 0f
+    @Volatile private var dabOriginX = 0.5f
+    @Volatile private var dabOriginY = 0.5f
     @Volatile private var pendingPlumeInject = 0f
     @Volatile private var flushPulse = 0f
 
@@ -78,6 +81,8 @@ class DynamicVesselView(
     @Volatile var grindToolSelected: Boolean = false
     /** Live touch tracking callback for the 3D sculpted Huizhou inkstick overlay */
     var onVesselTouchChanged: ((uvX: Float, uvY: Float, active: Boolean) -> Unit)? = null
+    /** Fires on tap-ink (点墨) or pool dip (蘸墨) to trigger synchronized tactile ripple animation */
+    var onInkDabEvent: ((viewFracX: Float, viewFracY: Float, isPoolDip: Boolean, strength: Float) -> Unit)? = null
 
     private var lastTouchX = 0f
     private var lastTouchY = 0f
@@ -157,9 +162,19 @@ class DynamicVesselView(
                 touchVelX = 0f
                 touchVelY = 0f
                 touchPressure = rawPress
-                classifyAndApplyInteraction(uvX, uvY, 6f, 120f, rawPress, 0.016f)
+                classifyAndApplyInteraction(
+                    uvX = uvX,
+                    uvY = uvY,
+                    viewFracX = (x / w).coerceIn(0f, 1f),
+                    viewFracY = (y / h).coerceIn(0f, 1f),
+                    distPx = 6f,
+                    speedPx = 120f,
+                    pressure = rawPress,
+                    dtSec = 0.016f,
+                    isInitialTap = true
+                )
                 onVesselTouchChanged?.invoke(uvX, uvY, touchActiveMode == 1f)
-                activeSimFrames = 360
+                activeSimFrames = 560
                 return true
             }
 
@@ -176,7 +191,17 @@ class DynamicVesselView(
                 touchVelY = ((-dy / h) / dtSec).coerceIn(-4f, 4f)
                 touchPressure = rawPress
 
-                classifyAndApplyInteraction(uvX, uvY, distPx, speedPx, rawPress, dtSec)
+                classifyAndApplyInteraction(
+                    uvX = uvX,
+                    uvY = uvY,
+                    viewFracX = (x / w).coerceIn(0f, 1f),
+                    viewFracY = (y / h).coerceIn(0f, 1f),
+                    distPx = distPx,
+                    speedPx = speedPx,
+                    pressure = rawPress,
+                    dtSec = dtSec,
+                    isInitialTap = false
+                )
                 onVesselTouchChanged?.invoke(uvX, uvY, touchActiveMode == 1f)
 
                 // Subtle tactile feedback on OPPO Pad 2 linear motor during grinding & rim wiping
@@ -189,7 +214,7 @@ class DynamicVesselView(
                 lastTouchX = x
                 lastTouchY = y
                 lastTouchMs = nowMs
-                activeSimFrames = 360
+                activeSimFrames = 520
                 return true
             }
 
@@ -201,7 +226,7 @@ class DynamicVesselView(
                 lastTouchMs = 0L
                 onVesselTouchChanged?.invoke(uvX, uvY, false)
                 inkStateMachine.onInteractionEnd()
-                activeSimFrames = 260
+                activeSimFrames = 560
                 return true
             }
         }
@@ -211,19 +236,23 @@ class DynamicVesselView(
     private fun classifyAndApplyInteraction(
         uvX: Float,
         uvY: Float,
+        viewFracX: Float,
+        viewFracY: Float,
         distPx: Float,
         speedPx: Float,
         pressure: Float,
-        dtSec: Float
+        dtSec: Float,
+        isInitialTap: Boolean
     ) {
         if (mode == VesselMode.INKSTONE) {
-            // Classic Rectangular Duan Inkstone (上池下堂):
+            // Classic Rectangular Duan Inkstone (上池下堂 + 四周砚边可轻点点墨):
             // - Upper sunken 墨池 (y in 0.59..0.86, x in 0.20..0.80) -> DIPPING (蘸墨)
-            // - Sloped pool lip & rim bevel (y in 0.48..0.59 or side bevels when brush has ink) -> WIPING (逼墨)
-            // - Lower broad smooth 砚堂 (y < 0.48) or grindToolSelected -> GRINDING (研墨)
-            val inUpperPool = uvY in 0.59f..0.87f && uvX in 0.19f..0.81f
-            val onPoolLipOrRim = (uvY in 0.48f..0.59f && uvX in 0.16f..0.84f) ||
-                (uvY >= 0.59f && (uvX < 0.21f || uvX > 0.79f))
+            // - Anywhere around the perimeter rim, bevel lip, or 砚堂 while brush holds ink ->
+            //   Tap = 轻轻点墨 (glossy ink bead bloom + gentle tip shaping), Drag = 轻刮逼墨!
+            // - Lower 砚堂 when brush is dry (or grindToolSelected) -> GRINDING (研墨)
+            val inUpperPool = uvY in 0.59f..0.86f && uvX in 0.20f..0.80f
+            val load = inkStateMachine.snapshot().currentBrushLoad
+            val brushHasInk = !load.isDry
 
             when {
                 grindToolSelected -> {
@@ -233,23 +262,28 @@ class DynamicVesselView(
                 inUpperPool -> {
                     touchActiveMode = 2f // DIPPING (蘸墨)
                     inkStateMachine.onDipBrush(distPx, pressure, dtSec)
+                    if (isInitialTap) {
+                        onInkDabEvent?.invoke(viewFracX, viewFracY, true, 0.85f)
+                    }
                 }
-                onPoolLipOrRim -> {
-                    touchActiveMode = 3f // WIPING on pool bevel lip (逼墨!)
-                    val wipe = inkStateMachine.onWipeOnRim(distPx, pressure, dtSec)
-                    pendingRimDeposit = min(1f, pendingRimDeposit + wipe.depositedRimInk * 1.4f + 0.14f)
+                brushHasInk -> {
+                    touchActiveMode = 3f // 端砚周边点墨 / 逼墨
+                    if (isInitialTap) {
+                        val dab = inkStateMachine.onDabOnRim(pressure)
+                        dabOriginX = uvX
+                        dabOriginY = uvY
+                        pendingDabPulse = 1.0f
+                        pendingRimDeposit = min(1.25f, pendingRimDeposit + dab.depositedRimInk * 1.15f)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onInkDabEvent?.invoke(viewFracX, viewFracY, false, dab.depositedRimInk)
+                    } else {
+                        val wipe = inkStateMachine.onWipeOnRim(distPx, pressure, dtSec)
+                        pendingRimDeposit = min(1.2f, pendingRimDeposit + wipe.depositedRimInk * 1.35f + 0.12f)
+                    }
                 }
                 else -> {
-                    // Lower smooth 砚堂: if brush already carries excess ink, wiping smooths tip; otherwise grinds ink
-                    val load = inkStateMachine.snapshot().currentBrushLoad
-                    if (load.excessInk > 0.12f) {
-                        touchActiveMode = 3f
-                        val wipe = inkStateMachine.onWipeOnRim(distPx, pressure, dtSec)
-                        pendingRimDeposit = min(1f, pendingRimDeposit + wipe.depositedRimInk * 1.4f + 0.14f)
-                    } else {
-                        touchActiveMode = 1f
-                        inkStateMachine.onGrindInk(distPx, pressure, dtSec)
-                    }
+                    touchActiveMode = 1f // Brush is dry -> rubbing inkstone grinds ink
+                    inkStateMachine.onGrindInk(distPx, pressure, dtSec)
                 }
             }
         } else {
@@ -373,11 +407,18 @@ class DynamicVesselView(
 
         if (mode == VesselMode.INKSTONE) {
             val rimDep = pendingRimDeposit
-            pendingRimDeposit *= 0.35f
-            if (pendingRimDeposit < 0.005f) pendingRimDeposit = 0f
+            pendingRimDeposit *= 0.42f
+            if (pendingRimDeposit < 0.004f) pendingRimDeposit = 0f
+
+            val dabP = pendingDabPulse
+            pendingDabPulse *= 0.64f
+            if (pendingDabPulse < 0.008f) pendingDabPulse = 0f
+
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progSim, "uTouchPressure"), touchPressure)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progSim, "uPoolConcentration"), state.inkstoneConcentration)
             GLES30.glUniform1f(GLES30.glGetUniformLocation(progSim, "uRimDepositAmount"), rimDep)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(progSim, "uDabPulse"), dabP)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(progSim, "uDabOrigin"), dabOriginX, dabOriginY)
         } else {
             val plume = pendingPlumeInject
             pendingPlumeInject *= 0.25f

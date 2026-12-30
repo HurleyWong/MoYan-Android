@@ -143,9 +143,9 @@ void main() {
     // Apply Beer-Lambert ink attenuation over Xuan paper (user ink naturally covers copybook!)
     vec3 inkedRgb = paperRgb * transmittance;
 
-    // Live wet ink gloss: freshly painted water glints gently until it evaporates!
-    float wetSheen = smoothstep(0.08, 0.65, wetInk.g) * smoothstep(0.06, 0.45, totalPigment);
-    vec3 glossTint = vec3(0.11, 0.12, 0.14) * wetSheen * (0.65 + 0.35 * fiber.r);
+    // Subtle live wet ink gloss (kept gentle so drying never shifts perceived stroke blackness!)
+    float wetSheen = smoothstep(0.06, 0.36, wetInk.g) * smoothstep(0.08, 0.50, totalPigment);
+    vec3 glossTint = vec3(0.022, 0.025, 0.030) * wetSheen * (0.65 + 0.35 * fiber.r);
     vec3 finalRgb = clamp(inkedRgb + glossTint, 0.0, 1.0);
 
     fragColor = vec4(finalRgb, 1.0);

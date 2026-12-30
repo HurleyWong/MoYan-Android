@@ -46,30 +46,25 @@ void main() {
     vec4 avgDiag = (nLD + nRU + nLU + nRD) * 0.25;
     vec4 avgNeighbor = avgOrth * 0.72 + avgDiag * 0.28;
 
-    // Water diffuses faster than heavy carbon pigment (creates authentic subtle pale halo + edge ring!)
-    float activeFlow = smoothstep(0.04, 0.55, max(water, avgNeighbor.g));
-    float dtScaled = clamp(uDt * 60.0, 0.15, 1.5);
-    float waterDiff = clamp(uBleedStrength * porosity * 0.24 * activeFlow * dtScaled, 0.0, 0.42);
-    float pigmentDiff = clamp(uBleedStrength * porosity * 0.17 * activeFlow * dtScaled, 0.0, 0.34);
+    // Delicate Xuan fiber capillary micro-feathering (strictly mass-conserving so strokes never bloat after lift)
+    float activeFlow = smoothstep(0.03, 0.34, max(water, avgNeighbor.g));
+    float dtScaled = clamp(uDt * 60.0, 0.15, 1.4);
+    float waterDiff = clamp(uBleedStrength * porosity * 0.12 * activeFlow * dtScaled, 0.0, 0.22);
+    float pigmentDiff = clamp(uBleedStrength * porosity * 0.075 * activeFlow * dtScaled, 0.0, 0.14);
 
     float nextWater = mix(water, avgNeighbor.g, waterDiff);
     float nextPigment = mix(pigment, avgNeighbor.r, pigmentDiff);
     float nextShade = mix(shadeAccum, avgNeighbor.a, pigmentDiff);
 
-    // Coffee-ring / 涨墨积墨 effect: outward capillary flow pins extra pigment along drying boundary
-    float waterGrad = max(0.0, avgNeighbor.g - water);
-    float dryingRim = smoothstep(0.03, 0.28, waterGrad) * smoothstep(0.02, 0.35, avgNeighbor.r);
-    nextPigment += dryingRim * uBleedStrength * 0.022 * dtScaled;
-
-    // Evaporation & fixation fraction transferred to fixedInkFbo in the next pass
-    float fixFraction = clamp((uEvaporationRate * 0.065 + (1.0 - clamp(nextWater, 0.0, 1.0)) * 0.09) * dtScaled, 0.008, 0.28);
+    // Exact mass-conserving fixation rate matching fixation_pass_frag.glsl 1:1
+    float fixFraction = clamp((0.068 + uEvaporationRate * 0.105) * dtScaled, 0.04, 0.32);
     float remainingPigment = max(0.0, nextPigment * (1.0 - fixFraction));
-    float evapWater = max(0.0, nextWater - (0.0045 + uEvaporationRate * 0.015) * dtScaled * (1.0 - 0.35 * fiber.g));
+    float evapWater = max(0.0, nextWater - (0.011 + uEvaporationRate * 0.022) * dtScaled * (1.0 - 0.25 * fiber.g));
 
     // Clean cutoff to zero when fully dried
     if (evapWater < 0.002 && remainingPigment < 0.002) {
         fragColor = vec4(0.0);
     } else {
-        fragColor = vec4(remainingPigment, evapWater, min(1.0, age + 0.01 * dtScaled), max(0.0, nextShade * (1.0 - fixFraction)));
+        fragColor = vec4(remainingPigment, evapWater, min(1.0, age + 0.02 * dtScaled), max(0.0, nextShade * (1.0 - fixFraction)));
     }
 }

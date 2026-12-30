@@ -78,7 +78,9 @@ import com.moyan.calligraphy.ui.components.CompactBrushDock
 import com.moyan.calligraphy.ui.components.CopybookPickerDialog
 import com.moyan.calligraphy.ui.components.DemoCompletedBar
 import com.moyan.calligraphy.ui.components.ExportAndGalleryDialog
+import com.moyan.calligraphy.ui.components.InkDabAnimationEvent
 import com.moyan.calligraphy.ui.components.InkstickTogglePill
+import com.moyan.calligraphy.ui.components.InkstoneDabAnimationOverlay
 import com.moyan.calligraphy.ui.components.OpenBadge
 import com.moyan.calligraphy.ui.components.OpenBadgeTone
 import com.moyan.calligraphy.ui.components.OpenToastPill
@@ -1055,6 +1057,20 @@ private fun InkstoneFluidBox(
     var liveTouchX by remember { mutableStateOf(0.50f) }
     var liveTouchY by remember { mutableStateOf(0.32f) }
     var hasLiveGrindTouch by remember { mutableStateOf(false) }
+    var dabEvents by remember { mutableStateOf<List<InkDabAnimationEvent>>(emptyList()) }
+
+    val handleDabEvent: (Float, Float, Boolean, Float) -> Unit = { fx, fy, isPoolDip, strength ->
+        val now = System.nanoTime()
+        val next = InkDabAnimationEvent(
+            id = now,
+            fracX = fx,
+            fracY = fy,
+            isPoolDip = isPoolDip,
+            strength = strength,
+            startNanos = now
+        )
+        dabEvents = (dabEvents.takeLast(5) + next)
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -1066,6 +1082,7 @@ private fun InkstoneFluidBox(
                         liveTouchY = v
                         hasLiveGrindTouch = active
                     }
+                    this.onInkDabEvent = handleDabEvent
                     onReady(this)
                 }
             },
@@ -1076,6 +1093,7 @@ private fun InkstoneFluidBox(
                     liveTouchY = v
                     hasLiveGrindTouch = active
                 }
+                view.onInkDabEvent = handleDabEvent
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -1097,9 +1115,23 @@ private fun InkstoneFluidBox(
                 hasLiveTouch = hasLiveGrindTouch,
                 modifier = Modifier.fillMaxSize()
             )
+        } else {
+            InkstoneDabAnimationOverlay(
+                events = dabEvents,
+                inkColor = inkState.activeColor,
+                onPruneExpired = { cutoffNs ->
+                    dabEvents = dabEvents.filter { it.startNanos >= cutoffNs }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        val bottomHint = when {
+            grindToolSelected -> "砚堂·研墨"
+            !inkState.currentBrushLoad.isDry -> "砚边·轻点/逼墨"
+            else -> "砚堂·研/逼"
         }
         Text(
-            text = if (grindToolSelected) "砚堂·研墨" else "砚堂·研/逼",
+            text = bottomHint,
             color = Color(0x88F2EDE4),
             fontSize = if (compactLabels) 7.sp else 8.sp,
             fontWeight = OpenMedium,

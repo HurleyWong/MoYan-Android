@@ -7,6 +7,9 @@ in vec4 vInkParams;  // x = angle, y = pigmentDensity, z = wetness, w = drySplit
 in vec3 vBrushMeta;  // x = inkShade, y = strandDensity, z = arcLengthPx
 
 uniform sampler2D uPaperFiberTex;
+// 0 = direct crisp core fixation into fixedInkFbo (WYSIWYG), 1 = subtle mobile wet halo into wetInkFbo
+uniform int uDepositTarget;
+uniform float uBleedStrength;
 
 out vec4 fragColor;
 
@@ -33,8 +36,8 @@ void main() {
     float arcLen = vBrushMeta.z;
 
     // Soft organic ellipse edge disturbed subtly by paper fiber tooth
-    float edgeNoise = (tooth - 0.5) * (0.22 + drySplit * 0.34);
-    float radialAlpha = smoothstep(1.02, 0.22, dist + edgeNoise);
+    float edgeNoise = (tooth - 0.5) * (0.18 + drySplit * 0.30);
+    float radialAlpha = smoothstep(1.00, 0.24, dist + edgeNoise);
 
     // Bristle strand modulation across brush width (produces authentic 飞白 / flying white)
     float acrossCoord = vLocalUv.y * strandDensity;
@@ -57,11 +60,16 @@ void main() {
     float coverage = radialAlpha * mix(1.0, strandCatch, smoothstep(0.08, 0.88, drySplit));
     if (coverage < 0.008) discard;
 
-    // Slight center richness + perimeter capillary seed
-    float depositedPigment = coverage * pigment * (0.28 + 0.22 * porosity) * inkShade;
-    float depositedWater = coverage * wetness * (0.34 + 0.18 * porosity);
-
-    // Write into wetInkFbo (additive blend accumulates dense strokes smoothly):
-    // R = mobile pigment, G = mobile water, B = fresh stroke pulse, A = weighted shade
-    fragColor = vec4(depositedPigment, depositedWater, coverage * 0.25, depositedPigment * inkShade);
+    if (uDepositTarget == 0) {
+        // Core crisp calligraphic stroke binds directly to Xuan paper fibers (100% WYSIWYG on pen-up)
+        float corePigment = coverage * pigment * (0.34 + 0.20 * porosity) * inkShade;
+        fragColor = vec4(corePigment, 0.0, 0.0, corePigment * inkShade);
+    } else {
+        // Bounded mobile capillary halo (written with GL_MAX so slow pauses never bloat after lift)
+        float wetMobility = clamp(uBleedStrength * wetness * (1.0 - drySplit * 0.78), 0.0, 1.0);
+        if (wetMobility < 0.015) discard;
+        float mobilePigment = coverage * pigment * inkShade * (0.14 * wetMobility) * (0.75 + 0.35 * porosity);
+        float mobileWater = coverage * (0.38 * wetMobility) * (0.72 + 0.38 * porosity);
+        fragColor = vec4(mobilePigment, mobileWater, coverage * 0.20, mobilePigment * inkShade);
+    }
 }
